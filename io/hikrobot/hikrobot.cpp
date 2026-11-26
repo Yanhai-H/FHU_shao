@@ -26,6 +26,11 @@ HikRobot::HikRobot(double exposure_ms, double gain, const std::string & vid_pid)
 
       capture_stop();
       reset_usb();
+      // 复位会让设备重新枚举，通常需要 1~2 s 才会重新出现。
+      // 若立刻重试 MV_CC_EnumDevices，设备仍在枚举过程中，必然返回
+      // 0x80000006 (MV_E_RESOURCE)，于是 100ms 一轮地反复复位自己，
+      // 永远等不到枚举完成（日志表现为 Reset usb successfully 刷屏）。
+      std::this_thread::sleep_for(1500ms);
       capture_start();
     }
 
