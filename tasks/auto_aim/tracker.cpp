@@ -6,6 +6,7 @@
 
 #include "tools/logger.hpp"
 #include "tools/math_tools.hpp"
+#include "tuning.hpp"
 
 namespace auto_aim
 {
@@ -33,6 +34,13 @@ std::list<Target> Tracker::track(
 {
   auto dt = tools::delta_time(t, last_timestamp_);
   last_timestamp_ = t;
+
+  // 仿真调参：允许运行时改跟踪门槛（<0 表示沿用 yaml）
+  if (tuning().min_detect_count > 0) min_detect_count_ = tuning().min_detect_count;
+  if (tuning().max_temp_lost > 0) {
+    max_temp_lost_count_ = tuning().max_temp_lost;
+    normal_temp_lost_count_ = tuning().max_temp_lost;
+  }
 
   // 时间间隔过长，说明可能发生了相机离线
   if (state_ != "lost" && dt > 0.1) {

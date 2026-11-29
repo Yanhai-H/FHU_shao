@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <random>
 
+#include "../tuning.hpp"
 #include "tasks/auto_aim/classifier.hpp"
 #include "tools/img_tools.hpp"
 #include "tools/logger.hpp"
@@ -187,7 +188,9 @@ std::list<Armor> YOLOV8::parse(
 bool YOLOV8::check_name(const Armor & armor) const
 {
   auto name_ok = armor.name != ArmorName::not_armor;
-  auto confidence_ok = armor.confidence > min_confidence_;
+  // 仿真调参：tuning.json 里给了 yolo_conf 就用它（<0 用 yaml 的值）
+  auto min_conf = tuning().yolo_conf > 0 ? tuning().yolo_conf : min_confidence_;
+  auto confidence_ok = armor.confidence > min_conf;
 
   // 保存不确定的图案，用于分类器的迭代
   // if (name_ok && !confidence_ok) save(armor);

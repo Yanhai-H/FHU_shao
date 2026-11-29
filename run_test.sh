@@ -225,6 +225,7 @@ declare -A ARGS=(
   [gimbal_test]="$CPU/standard3.yaml"
   [gimbal_response_test]="$CPU/sentry.yaml"
   [planner_test]="$CPU/standard3.yaml"
+  [rm_aim_sim_test]="--config-path=configs/rm_aim_sim.yaml"
 )
 
 declare -A NEED=(
@@ -263,6 +264,7 @@ declare -A DESC=(
   [fire_test]="开火"
   [gimbal_test]="云台通信"
   [gimbal_response_test]="云台响应"
+  [rm_aim_sim_test]="自瞄接入 rm_aim_sim 仿真"
 )
 
 status_of() {

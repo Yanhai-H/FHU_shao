@@ -8,6 +8,7 @@
 #include "tools/logger.hpp"
 #include "tools/math_tools.hpp"
 #include "tools/trajectory.hpp"
+#include "tuning.hpp"
 
 namespace auto_aim
 {
@@ -39,6 +40,8 @@ io::Command Aimer::aim(
   auto ekf = target.ekf();
   double delay_time =
     target.ekf_x()[7] > decision_speed_ ? high_speed_delay_time_ : low_speed_delay_time_;
+  // 仿真调参：tuning.json 里给了 delay_time 就用它覆盖（含高低速）
+  if (tuning().delay_time >= 0.0) delay_time = tuning().delay_time;
 
   if (bullet_speed < 14) bullet_speed = 23;
 
@@ -117,8 +120,12 @@ io::Command Aimer::aim(
 
   // 计算最终角度
   Eigen::Vector3d final_xyz = debug_aim_point.xyza.head(3);
-  double yaw = std::atan2(final_xyz.y(), final_xyz.x()) + yaw_offset_;
-  double pitch = -(current_traj.pitch + pitch_offset_);  //世界坐标系下pitch向上为负
+  // 仿真调参的偏角是叠加量，默认 0 时与原来一致
+  const double yaw_trim = tuning().yaw_offset_deg / 57.3;
+  const double pitch_trim = tuning().pitch_offset_deg / 57.3;
+  double yaw = std::atan2(final_xyz.y(), final_xyz.x()) + yaw_offset_ + yaw_trim;
+  double pitch =
+    -(current_traj.pitch + pitch_offset_ + pitch_trim);  //世界坐标系下pitch向上为负
   return {true, false, yaw, pitch};
 }
 
