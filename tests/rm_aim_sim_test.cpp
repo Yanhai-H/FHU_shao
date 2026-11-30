@@ -9,6 +9,7 @@
 ///   state.json   读 publisher_id / session_id / ipc.enabled / weapon.speed / stats
 ///   request.json 发取图请求（request_id 唯一），frame.json 匹配后读 frame-<id>.raw
 ///   command.json 原子写入；seq 严格递增；control/fire 必须是 JSON 布尔
+///   vision.json  额外写给 Foxglove 桥接：识别到的装甲数量与距离（非协议必需）
 ///
 /// 用法：
 ///   ./build/rm_aim_sim_test --config-path=configs/rm_aim_sim.yaml
@@ -49,6 +50,8 @@ using namespace std::chrono_literals;
 
 namespace
 {
+constexpr double kRad2Deg = 57.29577951308232;
+
 const std::string keys =
   "{help h usage ? |                   | 输出命令行参数说明 }"
   "{channel        | default           | 仿真 IPC 通道         }"
@@ -197,6 +200,7 @@ int main(int argc, char * argv[])
   int frame_index = 0;
   double last_yaw = 0;
   bool warned_disabled = false;
+  int stable_frames = 0;  // 连续满足开火门限的帧数，写进 vision.json 给 Foxglove 看
   auto next_report = wall_start + 1s;
 
   json last_state = json::object();
@@ -340,6 +344,69 @@ int main(int argc, char * argv[])
       {"fire", allow_fire && shoot}, {"yaw", command.yaw}, {"pitch", command.pitch}};
     write_json(dir, "command.json", packet);
     if (command.control) last_yaw = command.yaw;
+
+    // 6.5) 把识别结果写给 Foxglove 桥接（vision.json，协议之外的可选文件）。
+    //      桥接读它，在三维场景和相机画面上标出"识别到的装甲板距离"，
+    //      和仿真真值对比就能看出测距误差。写失败不影响控制。
+    const double gimbal_yaw = pose.value("yaw", 0.0);
+    const double gimbal_pitch = pose.value("pitch", 0.0);
+    double cmd_err = 0.0;
+    if (command.control) {
+      double dyaw = std::remainder(command.yaw - gimbal_yaw, 2 * M_PI);
+      cmd_err = std::max(std::abs(dyaw), std::abs(command.pitch - gimbal_pitch));
+    }
+    const bool within_gate = cmd_err * kRad2Deg < auto_aim::tuning().shoot_gate_deg;
+    if (command.control && within_gate) {
+      ++stable_frames;
+    } else {
+      stable_frames = 0;
+    }
+    const bool aiming = command.control && aimer.debug_aim_point.valid;
+
+    json vision = {
+      {"source", "sp_vision"},
+      {"sim_time", sim_time},
+      {"tracking", aiming},
+      {"detected_armors", static_cast<int>(armors.size())},
+      {"armor_distance_m", 0.0},
+      {"target_distance_m", 0.0},
+      {"armor_yaw_deg", 0.0},
+      {"aim_yaw_deg", aiming ? command.yaw * kRad2Deg : 0.0},
+      {"aim_pitch_deg", aiming ? command.pitch * kRad2Deg : 0.0},
+      {"gimbal_yaw_deg", gimbal_yaw * kRad2Deg},
+      {"gimbal_pitch_deg", gimbal_pitch * kRad2Deg},
+      {"error_deg", cmd_err * kRad2Deg},
+      {"stable", stable_frames},
+      {"fired", static_cast<int>(last_state["stats"].value("fired", 0.0))},
+    };
+    if (aiming) {
+      // "识别到的那块板"：对检测结果单独做一次 PnP 取**测量**距离（不含提前量），
+      // 这样和仿真真值才是同一口径。拷贝一份是为了不影响 tracker 内部状态。
+      const Eigen::Vector3d aim_xyz = aimer.debug_aim_point.xyza.head(3);
+      double best_dist = -1.0, best_yaw = 0.0, best_err = 1e9;
+      for (auto armor : armors) {
+        solver.solve(armor);
+        const double dist = armor.xyz_in_world.norm();
+        if (!std::isfinite(dist) || dist < 0.1) continue;
+        const double err = (armor.xyz_in_world - aim_xyz).norm();
+        if (err < best_err) {
+          best_err = err;
+          best_dist = dist;
+          best_yaw = armor.ypr_in_world[0];
+        }
+      }
+      if (best_dist > 0) {
+        vision["armor_distance_m"] = best_dist;
+        vision["target_distance_m"] = best_dist;
+        vision["armor_yaw_deg"] = best_yaw * kRad2Deg;
+      } else {
+        // 只有预测、这一帧没检测到：退回瞄准点（xyza = x,y,z,装甲朝向）
+        vision["armor_distance_m"] = aim_xyz.norm();
+        vision["target_distance_m"] = aim_xyz.norm();
+        vision["armor_yaw_deg"] = aimer.debug_aim_point.xyza[3] * kRad2Deg;
+      }
+    }
+    write_json(dir, "vision.json", vision);
 
     // 7) 状态与可视化
     if (display) {
