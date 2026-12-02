@@ -1,0 +1,242 @@
+{
+  "configById": {
+    "Plot!track": {
+      "paths": [
+        {
+          "value": "/plotter/cmd_yaw.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "指令 yaw"
+        },
+        {
+          "value": "/plotter/gimbal_yaw.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "云台 yaw"
+        },
+        {
+          "value": "/plotter/cmd_pitch.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "指令 pitch"
+        },
+        {
+          "value": "/plotter/gimbal_pitch.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "云台 pitch"
+        }
+      ],
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "角度 (deg)",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "isSynced": true,
+      "followingViewWidth": 30
+    },
+    "Plot!pos": {
+      "paths": [
+        {
+          "value": "/plotter/x.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "x"
+        },
+        {
+          "value": "/plotter/y.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "y"
+        },
+        {
+          "value": "/plotter/z.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "z"
+        }
+      ],
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "世界坐标 (m)",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "isSynced": true,
+      "followingViewWidth": 30
+    },
+    "Plot!vel": {
+      "paths": [
+        {
+          "value": "/plotter/vx.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "vx"
+        },
+        {
+          "value": "/plotter/vy.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "vy"
+        },
+        {
+          "value": "/plotter/vz.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "vz"
+        }
+      ],
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "速度 (m/s)",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "isSynced": true,
+      "followingViewWidth": 30
+    },
+    "Plot!residual": {
+      "paths": [
+        {
+          "value": "/plotter/residual_yaw.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "残差 yaw"
+        },
+        {
+          "value": "/plotter/residual_pitch.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "残差 pitch"
+        },
+        {
+          "value": "/plotter/residual_angle.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "残差角"
+        },
+        {
+          "value": "/plotter/residual_distance.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "残差距离"
+        }
+      ],
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "残差 (deg / m)",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "isSynced": true,
+      "followingViewWidth": 30
+    },
+    "Plot!nis": {
+      "paths": [
+        {
+          "value": "/plotter/nis.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "NIS"
+        },
+        {
+          "value": "/plotter/nees.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "NEES"
+        }
+      ],
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "卡方统计量",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "isSynced": true,
+      "followingViewWidth": 20
+    },
+    "Indicator!shoot": {
+      "path": "/plotter/shoot.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": "true",
+          "color": "#e24b4a",
+          "label": "FIRE",
+          "rawValue": "true"
+        },
+        {
+          "operator": "=",
+          "value": "false",
+          "color": "#1f2937",
+          "label": "HOLD",
+          "rawValue": "false"
+        }
+      ],
+      "fontSize": 26,
+      "style": "bulb"
+    },
+    "RawMessages!json": {
+      "topicPath": "/plotter/json",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "fontSize": 11
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "first": "Plot!track",
+    "second": {
+      "first": {
+        "first": "Plot!pos",
+        "second": "Plot!vel",
+        "direction": "row",
+        "splitPercentage": 50
+      },
+      "second": {
+        "first": {
+          "first": "Plot!residual",
+          "second": "Plot!nis",
+          "direction": "row",
+          "splitPercentage": 58
+        },
+        "second": {
+          "first": "Indicator!shoot",
+          "second": "RawMessages!json",
+          "direction": "row",
+          "splitPercentage": 30
+        },
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 52
+    },
+    "direction": "row",
+    "splitPercentage": 56
+  }
+}
