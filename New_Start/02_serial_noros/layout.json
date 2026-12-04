@@ -1,0 +1,326 @@
+{
+  "configById": {
+    "Plot!angle": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "paths": [
+        {
+          "value": "/gimbal/g_yaw_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw (真实四元数解算)"
+        },
+        {
+          "value": "/gimbal/g_pitch_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch"
+        },
+        {
+          "value": "/gimbal/g_roll_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "roll"
+        }
+      ],
+      "yAxisLabel": "deg",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Plot!unit": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "paths": [
+        {
+          "value": "/gimbal/g_yaw_raw.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw 原始字段"
+        },
+        {
+          "value": "/gimbal/g_yaw_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw 四元数解算(度)"
+        }
+      ],
+      "yAxisLabel": "yaw（判断下位机单位）",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Plot!rate": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "paths": [
+        {
+          "value": "/gimbal/g_yaw_vel.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw_vel"
+        },
+        {
+          "value": "/gimbal/g_pitch_vel.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch_vel"
+        }
+      ],
+      "yAxisLabel": "raw 单位/s",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Plot!quat": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "paths": [
+        {
+          "value": "/gimbal/g_qw.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "w"
+        },
+        {
+          "value": "/gimbal/g_qx.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "x"
+        },
+        {
+          "value": "/gimbal/g_qy.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "y"
+        },
+        {
+          "value": "/gimbal/g_qz.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "z"
+        }
+      ],
+      "yAxisLabel": "四元数 wxyz",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Plot!ballistic": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 60,
+      "paths": [
+        {
+          "value": "/gimbal/g_bullet_speed.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "弹速 m/s"
+        },
+        {
+          "value": "/gimbal/g_bullet_count.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "累计弹数"
+        }
+      ],
+      "yAxisLabel": "弹速 / 弹数",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Plot!link": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 60,
+      "paths": [
+        {
+          "value": "/gimbal/s_rx_hz.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "实际帧率 Hz"
+        },
+        {
+          "value": "/gimbal/s_crc_err.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "CRC 失败累计"
+        },
+        {
+          "value": "/gimbal/s_head_err.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "帧头误判累计"
+        }
+      ],
+      "yAxisLabel": "Hz / 计数",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Indicator!fire": {
+      "path": "/gimbal/g_fire.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#e24b4a",
+          "label": "FIRE"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#3a3f4b",
+          "label": "HOLD"
+        }
+      ],
+      "fontSize": 26,
+      "style": "bulb"
+    },
+    "Indicator!mode": {
+      "path": "/gimbal/g_mode_name.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": "AUTO_AIM",
+          "rawValue": "AUTO_AIM",
+          "color": "#e24b4a",
+          "label": "自瞄"
+        },
+        {
+          "operator": "=",
+          "value": "SMALL_BUFF",
+          "rawValue": "SMALL_BUFF",
+          "color": "#f0a020",
+          "label": "小符"
+        },
+        {
+          "operator": "=",
+          "value": "BIG_BUFF",
+          "rawValue": "BIG_BUFF",
+          "color": "#a855f7",
+          "label": "大符"
+        },
+        {
+          "operator": "=",
+          "value": "IDLE",
+          "rawValue": "IDLE",
+          "color": "#3a3f4b",
+          "label": "空闲"
+        }
+      ],
+      "fontSize": 22,
+      "style": "bulb"
+    },
+    "Indicator!count": {
+      "path": "/gimbal/g_bullet_count.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": ">=",
+          "value": 100,
+          "rawValue": 100,
+          "color": "#20a060",
+          "label": "充足"
+        },
+        {
+          "operator": ">=",
+          "value": 1,
+          "rawValue": 1,
+          "color": "#f0a020",
+          "label": "偏低"
+        },
+        {
+          "operator": "=",
+          "value": 0,
+          "rawValue": 0,
+          "color": "#e24b4a",
+          "label": "空弹"
+        }
+      ],
+      "fontSize": 22,
+      "style": "background"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "first": {
+      "first": "Plot!angle",
+      "second": {
+        "first": "Plot!unit",
+        "second": "Plot!rate",
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 52
+    },
+    "second": {
+      "first": {
+        "first": "Indicator!fire",
+        "second": "Indicator!mode",
+        "direction": "row",
+        "splitPercentage": 38
+      },
+      "second": {
+        "first": {
+          "first": "Plot!quat",
+          "second": "Plot!ballistic",
+          "direction": "row",
+          "splitPercentage": 50
+        },
+        "second": {
+          "first": "Plot!link",
+          "second": "Indicator!count",
+          "direction": "column",
+          "splitPercentage": 45
+        },
+        "direction": "column",
+        "splitPercentage": 55
+      },
+      "direction": "column",
+      "splitPercentage": 42
+    },
+    "direction": "row",
+    "splitPercentage": 56
+  }
+}
