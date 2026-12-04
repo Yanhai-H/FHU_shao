@@ -1,0 +1,344 @@
+{
+  "configById": {
+    "Plot!cmpy": {
+      "title": "yaw：我发的指令 vs 云台实际（两条重合 = 跟随正常）",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "deg",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/tx_yaw_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "下发指令 yaw"
+        },
+        {
+          "value": "/io/rx_yaw_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "上行实际 yaw"
+        }
+      ]
+    },
+    "Plot!cmpp": {
+      "title": "pitch：指令 vs 实际",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "deg",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/tx_pitch_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "下发指令 pitch"
+        },
+        {
+          "value": "/io/rx_pitch_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "上行实际 pitch"
+        }
+      ]
+    },
+    "Plot!err": {
+      "title": "跟随误差 = 实际 − 指令（含串口往返 + 机械响应）",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "deg",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/err_yaw_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw 误差"
+        },
+        {
+          "value": "/io/err_pitch_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch 误差"
+        }
+      ]
+    },
+    "Plot!rate": {
+      "title": "收发速率同时有值 = 双向都通",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "Hz",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/rx_hz.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "rx 上行"
+        },
+        {
+          "value": "/io/tx_hz.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "tx 下发"
+        }
+      ]
+    },
+    "Plot!totals": {
+      "title": "累计帧数",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "帧",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/tx_total.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "已下发帧"
+        },
+        {
+          "value": "/io/rx_total.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "已收到帧"
+        }
+      ]
+    },
+    "Plot!cmdvel": {
+      "title": "下发的角速度/角加速度（VisionToGimbal 里的 4 个字段）",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "raw 单位",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/tx_yaw_vel.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw_vel"
+        },
+        {
+          "value": "/io/tx_pitch_vel.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch_vel"
+        },
+        {
+          "value": "/io/tx_yaw_acc.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw_acc"
+        },
+        {
+          "value": "/io/tx_pitch_acc.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch_acc"
+        }
+      ]
+    },
+    "Plot!att": {
+      "title": "上行姿态",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "deg",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/rx_yaw_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw"
+        },
+        {
+          "value": "/io/rx_pitch_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch"
+        }
+      ]
+    },
+    "Plot!errs": {
+      "title": "链路错误",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "次",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/tx_err.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "写失败次数"
+        },
+        {
+          "value": "/io/rx_crc_err.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "上行 CRC 错"
+        }
+      ]
+    },
+    "Indicator!txmode": {
+      "path": "/io/tx_mode_name.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "还没发过",
+      "rules": [
+        {
+          "operator": "=",
+          "value": "TRACK_FIRE",
+          "rawValue": "TRACK_FIRE",
+          "color": "#e24b4a",
+          "label": "下发：开火"
+        },
+        {
+          "operator": "=",
+          "value": "TRACK",
+          "rawValue": "TRACK",
+          "color": "#2f7de1",
+          "label": "下发：控云台"
+        },
+        {
+          "operator": "=",
+          "value": "RELEASE",
+          "rawValue": "RELEASE",
+          "color": "#3a3f4b",
+          "label": "下发：放行 mode=0"
+        }
+      ],
+      "fontSize": 20,
+      "style": "background"
+    },
+    "Indicator!tfire": {
+      "path": "/io/tx_fire.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "还没发过",
+      "rules": [
+        {
+          "operator": "=",
+          "value": 1,
+          "rawValue": 1,
+          "color": "#e24b4a",
+          "label": "FIRE"
+        },
+        {
+          "operator": "=",
+          "value": 0,
+          "rawValue": 0,
+          "color": "#3a3f4b",
+          "label": "不发弹"
+        }
+      ],
+      "fontSize": 20,
+      "style": "bulb"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "first": {
+      "first": {
+        "first": "Plot!cmpy",
+        "second": "Plot!cmpp",
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "second": {
+        "first": "Indicator!txmode",
+        "second": {
+          "first": "Indicator!tfire",
+          "second": "Plot!err",
+          "direction": "column",
+          "splitPercentage": 50
+        },
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 50
+    },
+    "second": {
+      "first": {
+        "first": "Plot!rate",
+        "second": "Plot!totals",
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "second": {
+        "first": "Plot!cmdvel",
+        "second": {
+          "first": "Plot!att",
+          "second": "Plot!errs",
+          "direction": "column",
+          "splitPercentage": 50
+        },
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 50
+    },
+    "direction": "column",
+    "splitPercentage": 50
+  }
+}

@@ -1,0 +1,349 @@
+{
+  "configById": {
+    "Indicator!rxalive": {
+      "path": "/io/rx_alive.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "还没数据",
+      "rules": [
+        {
+          "operator": "=",
+          "value": 1,
+          "rawValue": 1,
+          "color": "#20a060",
+          "label": "正在收到帧"
+        },
+        {
+          "operator": "=",
+          "value": 0,
+          "rawValue": 0,
+          "color": "#e24b4a",
+          "label": "0.5 秒内无帧"
+        }
+      ],
+      "fontSize": 20,
+      "style": "bulb"
+    },
+    "Indicator!verdict": {
+      "path": "/io/rx_verdict.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": "OK",
+          "rawValue": "OK",
+          "color": "#20a060",
+          "label": "OK 收帧正常"
+        },
+        {
+          "operator": "=",
+          "value": "STALLED",
+          "rawValue": "STALLED",
+          "color": "#f0a020",
+          "label": "STALLED 掉帧"
+        },
+        {
+          "operator": "=",
+          "value": "DATA_NO_FRAME",
+          "rawValue": "DATA_NO_FRAME",
+          "color": "#f0a020",
+          "label": "有字节无帧 · 速率错"
+        },
+        {
+          "operator": "=",
+          "value": "NO_BYTES",
+          "rawValue": "NO_BYTES",
+          "color": "#e24b4a",
+          "label": "零字节 · 没接上"
+        }
+      ],
+      "fontSize": 20,
+      "style": "background"
+    },
+    "Indicator!armed": {
+      "path": "/io/tx_armed.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": 1,
+          "rawValue": 1,
+          "color": "#2f7de1",
+          "label": "允许下发"
+        },
+        {
+          "operator": "=",
+          "value": 0,
+          "rawValue": 0,
+          "color": "#3a3f4b",
+          "label": "只读模式"
+        }
+      ],
+      "fontSize": 20,
+      "style": "bulb"
+    },
+    "Indicator!mode": {
+      "path": "/io/rx_mode_name.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "未收到帧",
+      "rules": [
+        {
+          "operator": "=",
+          "value": "AUTO_AIM",
+          "rawValue": "AUTO_AIM",
+          "color": "#e24b4a",
+          "label": "下位机：自瞄"
+        },
+        {
+          "operator": "=",
+          "value": "SMALL_BUFF",
+          "rawValue": "SMALL_BUFF",
+          "color": "#f0a020",
+          "label": "下位机：小符"
+        },
+        {
+          "operator": "=",
+          "value": "BIG_BUFF",
+          "rawValue": "BIG_BUFF",
+          "color": "#a855f7",
+          "label": "下位机：大符"
+        },
+        {
+          "operator": "=",
+          "value": "IDLE",
+          "rawValue": "IDLE",
+          "color": "#3a3f4b",
+          "label": "下位机：空闲"
+        }
+      ],
+      "fontSize": 20,
+      "style": "background"
+    },
+    "Plot!rate": {
+      "title": "双向速率：收得到 = rx 有绿线",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "Hz",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/rx_hz.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "rx 上行帧率"
+        },
+        {
+          "value": "/io/tx_hz.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "tx 下发帧率（未发时为 0）"
+        }
+      ]
+    },
+    "Plot!count": {
+      "title": "累计计数",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "个 / 字节",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/rx_total.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "收帧总数"
+        },
+        {
+          "value": "/io/rx_bytes.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "收字节总数"
+        }
+      ]
+    },
+    "Plot!crc": {
+      "title": "错误计数（持续增长 = 速率或接线有问题）",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "次",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/rx_crc_err.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "CRC 校验失败"
+        },
+        {
+          "value": "/io/rx_head_err.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "帧头误判（滑动重同步次数）"
+        }
+      ]
+    },
+    "Plot!age": {
+      "title": "最近一帧距今（看抖动，别只看平均帧率）",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "ms",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/rx_last_age_ms.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "rx 帧龄 ms"
+        },
+        {
+          "value": "/io/tx_last_age_ms.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "tx 帧龄 ms"
+        }
+      ]
+    },
+    "Plot!att": {
+      "title": "上行姿态（四元数反解，一定是度）",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "deg",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/rx_yaw_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "yaw"
+        },
+        {
+          "value": "/io/rx_pitch_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pitch"
+        },
+        {
+          "value": "/io/rx_roll_deg.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "roll"
+        }
+      ]
+    },
+    "Plot!ball": {
+      "title": "弹道与弹数",
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "yAxisLabel": "m/s / 发",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "legend": {
+        "position": "floating",
+        "visible": true
+      },
+      "paths": [
+        {
+          "value": "/io/rx_bullet_speed.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "弹速"
+        },
+        {
+          "value": "/io/rx_bullet_count.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "累计弹数"
+        }
+      ]
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "first": {
+      "first": {
+        "first": "Indicator!rxalive",
+        "second": "Indicator!verdict",
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "second": {
+        "first": "Plot!rate",
+        "second": {
+          "first": "Plot!count",
+          "second": "Plot!crc",
+          "direction": "column",
+          "splitPercentage": 50
+        },
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 50
+    },
+    "second": {
+      "first": {
+        "first": "Indicator!armed",
+        "second": "Indicator!mode",
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "second": {
+        "first": "Plot!att",
+        "second": {
+          "first": "Plot!ball",
+          "second": "Plot!age",
+          "direction": "column",
+          "splitPercentage": 50
+        },
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 50
+    },
+    "direction": "column",
+    "splitPercentage": 50
+  }
+}

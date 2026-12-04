@@ -1,0 +1,761 @@
+{
+ "configById": {
+  "Indicator!rxalive": {
+   "path": "/io/rx_alive.data",
+   "fallbackColor": "#6b7280",
+   "fallbackLabel": "还没数据",
+   "rules": [
+    {
+     "operator": "=",
+     "value": 1,
+     "rawValue": 1,
+     "color": "#20a060",
+     "label": "正在收到帧"
+    },
+    {
+     "operator": "=",
+     "value": 0,
+     "rawValue": 0,
+     "color": "#e24b4a",
+     "label": "0.5 秒内无帧"
+    }
+   ],
+   "fontSize": 20,
+   "style": "bulb"
+  },
+  "Indicator!verdict": {
+   "path": "/io/rx_verdict.data",
+   "fallbackColor": "#6b7280",
+   "fallbackLabel": "NO DATA",
+   "rules": [
+    {
+     "operator": "=",
+     "value": "OK",
+     "rawValue": "OK",
+     "color": "#20a060",
+     "label": "OK 收帧正常"
+    },
+    {
+     "operator": "=",
+     "value": "STALLED",
+     "rawValue": "STALLED",
+     "color": "#f0a020",
+     "label": "STALLED 掉帧"
+    },
+    {
+     "operator": "=",
+     "value": "DATA_NO_FRAME",
+     "rawValue": "DATA_NO_FRAME",
+     "color": "#f0a020",
+     "label": "有字节无帧 · 速率错"
+    },
+    {
+     "operator": "=",
+     "value": "NO_BYTES",
+     "rawValue": "NO_BYTES",
+     "color": "#e24b4a",
+     "label": "零字节 · 没接上"
+    }
+   ],
+   "fontSize": 20,
+   "style": "background"
+  },
+  "Indicator!armed": {
+   "path": "/io/tx_armed.data",
+   "fallbackColor": "#6b7280",
+   "fallbackLabel": "NO DATA",
+   "rules": [
+    {
+     "operator": "=",
+     "value": 1,
+     "rawValue": 1,
+     "color": "#2f7de1",
+     "label": "允许下发"
+    },
+    {
+     "operator": "=",
+     "value": 0,
+     "rawValue": 0,
+     "color": "#3a3f4b",
+     "label": "只读模式"
+    }
+   ],
+   "fontSize": 20,
+   "style": "bulb"
+  },
+  "Indicator!mode": {
+   "path": "/io/rx_mode_name.data",
+   "fallbackColor": "#6b7280",
+   "fallbackLabel": "未收到帧",
+   "rules": [
+    {
+     "operator": "=",
+     "value": "AUTO_AIM",
+     "rawValue": "AUTO_AIM",
+     "color": "#e24b4a",
+     "label": "下位机：自瞄"
+    },
+    {
+     "operator": "=",
+     "value": "SMALL_BUFF",
+     "rawValue": "SMALL_BUFF",
+     "color": "#f0a020",
+     "label": "下位机：小符"
+    },
+    {
+     "operator": "=",
+     "value": "BIG_BUFF",
+     "rawValue": "BIG_BUFF",
+     "color": "#a855f7",
+     "label": "下位机：大符"
+    },
+    {
+     "operator": "=",
+     "value": "IDLE",
+     "rawValue": "IDLE",
+     "color": "#3a3f4b",
+     "label": "下位机：空闲"
+    }
+   ],
+   "fontSize": 20,
+   "style": "background"
+  },
+  "Plot!rate": {
+   "title": "双向速率：收得到 = rx 有绿线",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "Hz",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_hz.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "rx 上行帧率"
+    },
+    {
+     "value": "/io/tx_hz.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx 下发帧率（未发时为 0）"
+    }
+   ]
+  },
+  "Plot!count": {
+   "title": "累计计数",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "个 / 字节",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_total.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "收帧总数"
+    },
+    {
+     "value": "/io/rx_bytes.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "收字节总数"
+    }
+   ]
+  },
+  "Plot!crc": {
+   "title": "错误计数（持续增长 = 速率或接线有问题）",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "次",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_crc_err.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "CRC 校验失败"
+    },
+    {
+     "value": "/io/rx_head_err.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "帧头误判（滑动重同步次数）"
+    }
+   ]
+  },
+  "Plot!age": {
+   "title": "最近一帧距今（看抖动，别只看平均帧率）",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "ms",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_last_age_ms.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "rx 帧龄 ms"
+    },
+    {
+     "value": "/io/tx_last_age_ms.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx 帧龄 ms"
+    },
+    {
+     "value": "/io/rx_dt_ms.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "rx_dt_ms(帧间隔)"
+    }
+   ]
+  },
+  "Plot!att": {
+   "title": "上行姿态（四元数反解，一定是度）",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "deg",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_yaw_deg.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "yaw"
+    },
+    {
+     "value": "/io/rx_pitch_deg.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "pitch"
+    },
+    {
+     "value": "/io/rx_roll_deg.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "roll"
+    }
+   ]
+  },
+  "Plot!ball": {
+   "title": "弹道与弹数",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "m/s / 发",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_bullet_speed.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "弹速"
+    },
+    {
+     "value": "/io/rx_bullet_count.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "累计弹数"
+    }
+   ]
+  },
+  "Plot!raw": {
+   "title": "上行原始字段：yaw / pitch / 角速度（下位机给的原始单位，未换算）",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "raw",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_yaw_raw.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "yaw_raw(帧内 float)"
+    },
+    {
+     "value": "/io/rx_pitch_raw.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "pitch_raw(帧内 float)"
+    },
+    {
+     "value": "/io/rx_yaw_vel.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "yaw_vel"
+    },
+    {
+     "value": "/io/rx_pitch_vel.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "pitch_vel"
+    }
+   ]
+  },
+  "Plot!quat": {
+   "title": "四元数原始分量 w/x/y/z（帧内 3~18 字节，float32×4）",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "q",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_q_w.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "w"
+    },
+    {
+     "value": "/io/rx_q_x.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "x"
+    },
+    {
+     "value": "/io/rx_q_y.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "y"
+    },
+    {
+     "value": "/io/rx_q_z.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "z"
+    }
+   ]
+  },
+  "Plot!txcmd": {
+   "title": "下发指令角：raw（我写进帧的）vs deg（换算后）",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "deg / raw",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/tx_yaw_deg.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_yaw_deg"
+    },
+    {
+     "value": "/io/tx_pitch_deg.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_pitch_deg"
+    },
+    {
+     "value": "/io/tx_yaw_raw.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_yaw_raw"
+    },
+    {
+     "value": "/io/tx_pitch_raw.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_pitch_raw"
+    }
+   ]
+  },
+  "Plot!txdyn": {
+   "title": "下发角速度 / 角加速度（帧内 6 个 float 里的 4 个）",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "rad/s, rad/s²",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/tx_yaw_vel.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "yaw_vel"
+    },
+    {
+     "value": "/io/tx_pitch_vel.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "pitch_vel"
+    },
+    {
+     "value": "/io/tx_yaw_acc.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "yaw_acc"
+    },
+    {
+     "value": "/io/tx_pitch_acc.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "pitch_acc"
+    }
+   ]
+  },
+  "Plot!err": {
+   "title": "闭环误差：四元数反解角 − 我下发的角（0 附近 = 跟随正常）",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "deg",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/err_yaw_deg.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "err_yaw"
+    },
+    {
+     "value": "/io/err_pitch_deg.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "err_pitch"
+    }
+   ]
+  },
+  "Plot!flags": {
+   "title": "状态位（0/1 台阶）：mode / control / fire / armed",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "0/1",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/rx_mode.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "rx_mode"
+    },
+    {
+     "value": "/io/tx_mode.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_mode(我方)"
+    },
+    {
+     "value": "/io/rx_control.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "rx_control"
+    },
+    {
+     "value": "/io/rx_fire.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "rx_fire"
+    },
+    {
+     "value": "/io/tx_active.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_active"
+    },
+    {
+     "value": "/io/tx_fire.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_fire"
+    },
+    {
+     "value": "/io/tx_armed.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_armed"
+    }
+   ]
+  },
+  "Plot!txstat": {
+   "title": "下发统计：累计帧 / 写失败 / 帧序号 / 运行秒",
+   "showXAxis": true,
+   "showYAxis": true,
+   "xAxisVal": "timestamp",
+   "xAxisLabel": "时间",
+   "yAxisLabel": "count",
+   "isSynced": true,
+   "followingViewWidth": 30,
+   "legend": {
+    "position": "floating",
+    "visible": true
+   },
+   "paths": [
+    {
+     "value": "/io/tx_total.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_total"
+    },
+    {
+     "value": "/io/tx_err.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "tx_err"
+    },
+    {
+     "value": "/io/rx_seq.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "rx_seq(帧序号)"
+    },
+    {
+     "value": "/io/uptime.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "uptime(s)"
+    }
+   ]
+  },
+  "Indicator!txmode": {
+   "path": "/io/tx_mode_name.data",
+   "fallbackColor": "#6b7280",
+   "fallbackLabel": "未下发过",
+   "rules": [
+    {
+     "operator": "=",
+     "value": "RELEASE",
+     "rawValue": "RELEASE",
+     "color": "#3a3f4b",
+     "label": "我方：放行"
+    },
+    {
+     "operator": "=",
+     "value": "TRACK",
+     "rawValue": "TRACK",
+     "color": "#2f7de1",
+     "label": "我方：跟踪"
+    },
+    {
+     "operator": "=",
+     "value": "TRACK_FIRE",
+     "rawValue": "TRACK_FIRE",
+     "color": "#e24b4a",
+     "label": "我方：跟踪+开火"
+    },
+    {
+     "operator": "=",
+     "value": "none",
+     "rawValue": "none",
+     "color": "#6b7280",
+     "label": "还没发过"
+    }
+   ],
+   "fontSize": 18,
+   "style": "bulb"
+  },
+  "Indicator!txsrc": {
+   "path": "/io/tx_src_name.data",
+   "fallbackColor": "#6b7280",
+   "fallbackLabel": "无指令",
+   "rules": [
+    {
+     "operator": "=",
+     "value": "udp",
+     "rawValue": "udp",
+     "color": "#20a060",
+     "label": "来源：UDP/tx.py"
+    },
+    {
+     "operator": "=",
+     "value": "ws",
+     "rawValue": "ws",
+     "color": "#a855f7",
+     "label": "来源：Foxglove"
+    },
+    {
+     "operator": "=",
+     "value": "none",
+     "rawValue": "none",
+     "color": "#6b7280",
+     "label": "来源：无"
+    }
+   ],
+   "fontSize": 18,
+   "style": "bulb"
+  },
+  "RawMessages!frame": {
+   "topicPath": "/io/rx_frame"
+  }
+ },
+ "globalVariables": {},
+ "userNodes": {},
+ "playbackConfig": {
+  "speed": 1
+ },
+ "layout": {
+  "direction": "column",
+  "first": {
+   "direction": "row",
+   "first": "Indicator!rxalive",
+   "second": {
+    "direction": "row",
+    "first": "Indicator!verdict",
+    "second": {
+     "direction": "row",
+     "first": "Indicator!txmode",
+     "second": {
+      "direction": "row",
+      "first": "Indicator!armed",
+      "second": {
+       "direction": "row",
+       "first": "Indicator!txsrc",
+       "second": "Indicator!mode",
+       "splitPercentage": 50
+      },
+      "splitPercentage": 33
+     },
+     "splitPercentage": 25
+    },
+    "splitPercentage": 20
+   },
+   "splitPercentage": 17
+  },
+  "second": {
+   "direction": "column",
+   "first": {
+    "direction": "row",
+    "first": "RawMessages!frame",
+    "second": "Plot!raw",
+    "splitPercentage": 38
+   },
+   "second": {
+    "direction": "column",
+    "first": {
+     "direction": "row",
+     "first": "Plot!att",
+     "second": {
+      "direction": "row",
+      "first": "Plot!quat",
+      "second": "Plot!ball",
+      "splitPercentage": 50
+     },
+     "splitPercentage": 33
+    },
+    "second": {
+     "direction": "column",
+     "first": {
+      "direction": "row",
+      "first": "Plot!rate",
+      "second": {
+       "direction": "row",
+       "first": "Plot!age",
+       "second": "Plot!crc",
+       "splitPercentage": 50
+      },
+      "splitPercentage": 33
+     },
+     "second": {
+      "direction": "column",
+      "first": {
+       "direction": "row",
+       "first": "Plot!txcmd",
+       "second": {
+        "direction": "row",
+        "first": "Plot!txdyn",
+        "second": "Plot!err",
+        "splitPercentage": 50
+       },
+       "splitPercentage": 33
+      },
+      "second": {
+       "direction": "row",
+       "first": "Plot!count",
+       "second": {
+        "direction": "row",
+        "first": "Plot!flags",
+        "second": "Plot!txstat",
+        "splitPercentage": 50
+       },
+       "splitPercentage": 33
+      },
+      "splitPercentage": 50
+     },
+     "splitPercentage": 33
+    },
+    "splitPercentage": 25
+   },
+   "splitPercentage": 22
+  },
+  "splitPercentage": 8
+ }
+}
