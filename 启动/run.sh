@@ -22,6 +22,24 @@ ROOT="${SPV_ROOT:-$(cd "$HERE/.." && pwd)}"
 BUILD="$ROOT/build"
 CPUCFG="$BUILD/cpu_cfg"
 
+# 同名库防护：大华 MVviewer 会把自己的 SDK 目录塞进 LD_LIBRARY_PATH 最前面，
+# 而它的 libMVSDK.so 与迈德威视同名、却没有 CameraSetAeState → symbol lookup error。
+# 现工程已改为「海康专用构建」（默认不编迈德威视，二进制里没有 libMVSDK.so），
+# 这里只做兜底：把残留的大华路径从 LD_LIBRARY_PATH 里剔掉。
+#
+# ⚠ 不要前置 io/hikrobot/lib/amd64：该目录只有 libMvCameraControl.so，
+#   缺配套传输层 libMvUsb3vTL.so，SDK 会返回 0x80000006，相机永远打不开。
+#   海康库走 /opt/MVS/lib/64（已注册到 ldconfig，无需额外指定）。
+_sp_strip_dahua() {
+  local IFS=: out=() p
+  for p in ${LD_LIBRARY_PATH:-}; do
+    [ "${p#*DahuaTech}" = "$p" ] && out+=("$p")
+  done
+  LD_LIBRARY_PATH="${out[*]}"
+  export LD_LIBRARY_PATH
+}
+_sp_strip_dahua
+
 if [ -t 1 ]; then
   R=$'\033[31m'; G=$'\033[32m'; Y=$'\033[33m'; B=$'\033[36m'; D=$'\033[2m'; N=$'\033[0m'
 else

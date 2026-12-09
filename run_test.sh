@@ -13,26 +13,39 @@
 #   1. 必须在项目根目录运行，脚本会自动 cd 过去
 #   2. 本机无 Intel GPU，脚本自动把 GPU 配置降级为 CPU 到 build/cpu_cfg/
 #   3. OpenCV 参数必须写成 --选项=值，写成 "-e 30" 会被解析器吞掉
-#   4. 启动前把项目自带的迈德威视 libMVSDK.so 放到 LD_LIBRARY_PATH 最前，
-#      避免系统大华 MVviewer 的同名旧库引发 undefined symbol: CameraSetAeState
-#      （海康库不要前置，否则会丢传输层，见下方注释）
+#   4. 本工程默认是「海康专用构建」：不编迈德威视，二进制里没有 libMVSDK.so，
+#      所以系统装的大华 MVviewer（同名库、缺 CameraSetAeState）影响不到它。
+#      启动前仍会顺手剔掉 LD_LIBRARY_PATH 里残留的大华路径。
+#   5. 海康库不要前置 io/hikrobot/lib/amd64，否则会丢传输层，见下方注释
 
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT" || exit 1
 
-# 只能前置迈德威视（MindVision）的库目录。
-# 系统里装过大华 MVviewer 的同名旧版 libMVSDK.so（不含 CameraSetAeState），
-# 若 LD_LIBRARY_PATH 指向 /lib 或 /opt/DahuaTech，会抢在 RUNPATH 之前加载，
-# 导致 symbol lookup error: undefined symbol: CameraSetAeState。
+# 大华 MVviewer 会做三件事把同名库塞进所有程序的搜索路径：
+#   /etc/ld.so.conf.d/MV_SDK.conf、/usr/lib/libMVSDK.so 软链、~/.bashrc 里的
+#   export LD_LIBRARY_PATH=/opt/DahuaTech/MVviewer/lib:...
+# 而它的 libMVSDK.so 缺 CameraSetAeState，谁加载谁报 symbol lookup error。
 #
-# ⚠ 绝对不要把 io/hikrobot/lib/amd64 也放进来。
+# 现在工程已改为「海康专用构建」（默认不编迈德威视）：
+#   - 二进制 DT_NEEDED 里没有 libMVSDK.so，符号冲突从根上消失
+#   - 这里再剔掉残留的大华路径，兼容手工调用 build/ 下其它程序
+_sp_strip_dahua() {
+  local IFS=: out=() p
+  for p in ${LD_LIBRARY_PATH:-}; do
+    [ "${p#*DahuaTech}" = "$p" ] && out+=("$p")
+  done
+  LD_LIBRARY_PATH="${out[*]}"
+  export LD_LIBRARY_PATH
+}
+_sp_strip_dahua
+#
+# ⚠ 绝对不要把 io/hikrobot/lib/amd64 放进 LD_LIBRARY_PATH。
 # 该目录只有 libMvCameraControl.so，没有配套的传输层 libMvUsb3vTL.so；
 # 海康 SDK 会按自身所在目录去找传输层插件，找不到就返回
 # MV_CC_EnumDevices failed: 0x80000006 (MV_E_RESOURCE)，相机永远打不开。
 # 海康库必须走 /opt/MVS/lib/64（已注册到 ldconfig，无需额外指定）。
-export LD_LIBRARY_PATH="$ROOT/io/mindvision/lib/amd64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 BUILD=./build
 CPU=build/cpu_cfg
@@ -170,31 +183,33 @@ cam_diag() {
       rc=1 ;;
   esac
 
-  # 注意：这里不能用 nm ... | grep -q。
-  # set -o pipefail 下 grep -q 匹配后立即退出会让 nm 收到 SIGPIPE(141)，
-  # 整条管道被判为失败，造成"符号明明存在却报缺少"的假阴性。
-  local mv="$ROOT/io/mindvision/lib/amd64/libMVSDK.so" syms=""
-  [ -f "$mv" ] && syms=$(nm -D --defined-only "$mv" 2>/dev/null)
-  case "$syms" in
-    *CameraSetAeState*)
-      echo "MVSDK    : 自带库完整（含 CameraSetAeState）" ;;
-    "")
-      echo "MVSDK    : 未找到自带库 $mv"
-      rc=1 ;;
-    *)
-      echo "MVSDK    : 自带库缺少 CameraSetAeState（文件存在但符号缺失）"
-      rc=1 ;;
-  esac
-
+  # 关键检查：二进制不应再出现 libMVSDK.so（海康专用构建）。
+  # 一旦出现，说明还是旧的迈德威视构建，大华同名库随时可能抢走符号。
+  # 这里不用 nm ... | grep -q：set -o pipefail 下 grep -q 匹配即退出会让 nm
+  # 收到 SIGPIPE(141)，整条管道被判失败，造成"符号明明存在却报缺少"的假阴性。
   if [ -x "$BUILD/camera_test" ]; then
-    local loaded
-    loaded=$(ldd "$BUILD/camera_test" 2>/dev/null | awk '/libMVSDK\.so/{print $3}')
-    case "$loaded" in
-      "$ROOT"*) echo "实际加载 : $loaded （正确）" ;;
-      "") : ;;
-      *) echo "实际加载 : $loaded （错误，应为本项目自带库）" ; rc=1 ;;
+    local need=""
+    need=$(readelf -d "$BUILD/camera_test" 2>/dev/null | grep -c 'libMVSDK\.so')
+    case "$need" in
+      0) echo "MVSDK    : 二进制不依赖（海康专用构建，正确）" ;;
+      *) echo "MVSDK    : 二进制仍依赖 libMVSDK.so（旧构建，需重新 cmake+make）"
+         echo "           否则大华同名库会引发 undefined symbol: CameraSetAeState"
+         rc=1 ;;
     esac
   fi
+
+  # 大华残留检查：ld.so.cache 里还有 DahuaTech 就说明 /etc/ld.so.conf.d
+  # 里的 MV_SDK.conf 没清掉（会拖累系统 ffmpeg/opencv 的库解析）。
+  case "$(ldconfig -p 2>/dev/null)" in
+    *DahuaTech*)
+      echo "大华残留 : ldconfig 里仍有 /opt/DahuaTech 条目"
+      echo "           处理: sudo bash 启动/kill_dahua.sh" ;;
+    *) echo "大华残留 : 无（ldconfig 已干净）" ;;
+  esac
+
+  case ":${LD_LIBRARY_PATH:-}:" in
+    *DahuaTech*) echo "库搜索路径: 曾含 /opt/DahuaTech（已被本脚本剔除）" ;;
+  esac
 
   echo "--------------------------------------------------"
   [ $rc -eq 0 ] && echo "结论: 可以调用相机" || echo "结论: 当前无法调用相机"

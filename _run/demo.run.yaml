@@ -1,0 +1,128 @@
+# 由 gen_config.py 生成，请勿手改（改 configs/ 下的源文件）
+# 源文件: /home/feihu/sp_vision_25/configs/demo.yaml
+# 生成时间: 2026-12-06 21:00:12
+# 变更: 无
+
+enemy_color: blue
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+min_confidence: 0.8
+use_traditional: true
+roi:
+  x: 420
+  y: 50
+  width: 600
+  height: 600
+use_roi: false
+threshold: 150
+max_angle_error: 45
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25
+min_detect_count: 5
+max_temp_lost_count: 15
+outpost_max_temp_lost_count: 75
+yaw_offset: -1
+pitch_offset: -1.4
+comming_angle: 60
+leaving_angle: 20
+decision_speed: 8
+high_speed_delay_time: 0.03
+low_speed_delay_time: 0.015
+first_tolerance: 3
+second_tolerance: 2
+judge_distance: 2
+auto_fire: true
+camera_name: hikrobot
+exposure_ms: 2
+gain: 16
+vid_pid: 2bdf:0001
+R_gimbal2imubody:
+- -1
+- 0
+- 0
+- 0
+- -1
+- 0
+- 0
+- 0
+- 1
+camera_matrix:
+- 1818.3669452465165
+- 0
+- 751.062265747035
+- 0
+- 1822.494494078506
+- 530.4367155611213
+- 0
+- 0
+- 1
+distort_coeffs:
+- -0.07794462659956886
+- 0.1544782603148689
+- -0.0025714394278524674
+- 0.0008301631130127363
+- 0
+R_camera2gimbal:
+- -0.008319576004695461
+- 0.010498791137270739
+- 0.9999102759946804
+- -0.9996075613864775
+- -0.026835747568381807
+- -0.008035289131414894
+- 0.026748978935305992
+- -0.9995847227909708
+- 0.010717933047771133
+t_camera2gimbal:
+- 0.09496930183353451
+- 0.09500629029800668
+- 0.05098706629175661
+quaternion_canid: 256
+bullet_speed_canid: 257
+send_canid: 255
+can_interface: can0
+com_port: /dev/gimbal
+fire_thresh: 0.003
+max_yaw_acc: 50
+Q_yaw:
+- 9e6
+- 0
+R_yaw:
+- 1
+max_pitch_acc: 100
+Q_pitch:
+- 9e6
+- 0
+R_pitch:
+- 1
+detect:
+  contrast: 1
+  brightness:
+    blue: -120
+    red: -100
+  brightness_threshold:
+    blue: 120
+    red: 40
+  morphology_size:
+    blue: 3
+    red: 3
+  dilate_size: 2
+  R_contours_min_area: 200
+  R_contours_max_area: 600
+  fanblades_head_contours_min_area: 3000
+  fanblades_head_contours_max_area: 8000
+  fanblades_body_contours_min_area: 1000
+  fanblades_body_contours_max_area: 4000
+  standard_fanblade_path: ./assets/standard_fanblade.jpg
+aim_time: 0.15
+wait_time: 0.3
+command_fire_gap: 0.08
+predict_time: 0.15

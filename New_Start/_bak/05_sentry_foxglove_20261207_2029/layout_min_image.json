@@ -1,0 +1,25 @@
+{
+  "configById": {
+    "Image!raw": {
+      "imageMode": {
+        "imageTopic": "/camera/raw"
+      }
+    },
+    "Image!ann": {
+      "imageMode": {
+        "imageTopic": "/camera/annotated"
+      }
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "first": "Image!raw",
+    "second": "Image!ann",
+    "direction": "column",
+    "splitPercentage": 50
+  }
+}

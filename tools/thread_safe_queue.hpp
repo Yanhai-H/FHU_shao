@@ -1,6 +1,7 @@
 #ifndef TOOLS__THREAD_SAFE_QUEUE_HPP
 #define TOOLS__THREAD_SAFE_QUEUE_HPP
 
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <iostream>
@@ -49,6 +50,20 @@ public:
 
     value = queue_.front();
     queue_.pop();
+  }
+
+  /// 带超时的 pop：超时返回 false，队列里没数据也不会永久阻塞。
+  /// 用于"退出时要能被打断"的后台线程（相机/串口取数线程）。
+  template <typename Rep, typename Period>
+  bool pop_for(T & value, const std::chrono::duration<Rep, Period> & rel)
+  {
+    std::unique_lock<std::mutex> lock(mutex_);
+
+    if (!not_empty_condition_.wait_for(lock, rel, [this] { return !queue_.empty(); })) return false;
+
+    value = std::move(queue_.front());
+    queue_.pop();
+    return true;
   }
 
   T pop()

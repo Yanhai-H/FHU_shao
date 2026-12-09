@@ -1,0 +1,6 @@
+[2026-12-06 20:23:10.109] [info] ================ sentry_noros ================
+[2026-12-06 20:23:10.109] [info] 配置: _run/sentry.run.yaml
+[2026-12-06 20:23:10.109] [info] 控制: _run/control.json
+[2026-12-06 20:23:10.110] [warning] [serial] /dev/gimbal 不存在，进入虚拟云台模式（可用 control.json 的 sim_yaw_deg 驱动 3D 场景）
+[2026-12-06 20:23:10.474] [info] [Aimer] successfully loading shootmode
+[2026-12-06 20:23:10.475] [info] ================================================

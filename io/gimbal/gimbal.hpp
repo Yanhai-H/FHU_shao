@@ -75,6 +75,11 @@ public:
   std::string str(GimbalMode mode) const;
   Eigen::Quaterniond q(std::chrono::steady_clock::time_point t);
 
+  /// 带超时的取姿态：timeout_ms 内没有新数据就返回 false（不永久阻塞）。
+  /// q() 内部是死等队列，后台线程一旦卡在里面，退出时 join 就会永远等下去。
+  bool try_q(
+    Eigen::Quaterniond & out, std::chrono::steady_clock::time_point t, int timeout_ms);
+
   void send(
     bool control, bool fire, float yaw, float yaw_vel, float yaw_acc, float pitch, float pitch_vel,
     float pitch_acc);
@@ -96,10 +101,11 @@ private:
   tools::ThreadSafeQueue<std::tuple<Eigen::Quaterniond, std::chrono::steady_clock::time_point>>
     queue_{1000};
 
-  bool read(uint8_t * buffer, size_t size);
+  /// 返回实际读到的字节数（不保证等于 size）。
+  /// 调用方必须用累积缓冲自己拼帧，不能把"读不满"当失败。
+  size_t read(uint8_t * buffer, size_t size);
   void read_thread();
-  void reconnect();
-};
+  void reconnect();};
 
 }  // namespace io
 

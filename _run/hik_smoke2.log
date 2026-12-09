@@ -1,0 +1,66 @@
+
+0. 环境（海康 MVS）
+  [OK]   MVS 库目录: /opt/MVS/lib/64
+  [OK]   libMvCameraControl.so
+  [OK]   libMvUsb3vTL.so
+  [OK]   哨兵程序: build/sentry_noros
+  [OK]   二进制链接到 /opt/MVS/lib/64（不是仓库内那份缺传输层的）
+  [OK]   配置: configs/sentry.yaml（运行配置 → _run/sentry.run.yaml）
+
+1. 海康相机
+  [--]   --no-camera：跳过相机，用黑图占位（链路与画布照常工作）
+
+2. 串口（云台）
+  [--]   --no-serial：使用虚拟云台（control.json 的 sim_yaw_deg / sim_sweep 可驱动 3D）
+
+3. 模型与依赖
+  [--]   配置项: camera=hikrobot device=GPU model=assets/yolo11.xml
+  [OK]   模型: assets/yolo11.xml
+  [OK]   PyYAML 可用
+
+4. 端口与显示
+  [OK]   可视化端口 8765 空闲
+  [--]   哨兵 UDP: 9870(JSON) / 9874(原图) / 9875(标注图)
+  [警告] 无 DISPLAY → 不打开 Foxglove 窗口，仅提供服务
+  [OK]   foxglove-studio 已安装
+
+5. 生成运行配置与布局
+  [cfg] /home/feihu/sp_vision_25/configs/sentry.yaml -> /home/feihu/sp_vision_25/_run/sentry.run.yaml
+  [cfg] 变更: com_port=/dev/gimbal，device=GPU→CPU
+  [cfg]   camera_name    = hikrobot
+  [cfg]   exposure_ms    = 0.8
+  [cfg]   gain           = 16.9
+  [cfg]   vid_pid        = 2bdf:0001
+  [cfg]   device         = CPU
+  [cfg]   yolo_name      = yolov5
+  [cfg]   com_port       = /dev/gimbal
+  [cfg]   enemy_color    = blue
+  [OK]   运行配置: _run/sentry.run.yaml
+  [OK]   布局: New_Start/05_sentry_foxglove/layout.json（Layouts → Import from file）
+
+6. 启动可视化服务
+  [OK]   可视化服务已就绪 ws://127.0.0.1:8765 (pid 65)
+  [OK]   通道描述：图像/3D 的 schemaName 全部正确
+
+7. 启动哨兵
+
+  连接：ws://127.0.0.1:8765
+  布局：New_Start/05_sentry_foxglove/layout.json（Layouts → Import from file）
+  命令：build/sentry_noros /home/feihu/sp_vision_25/_run/sentry.run.yaml --no-camera --no-serial
+  图像判定：./New_Start/05_sentry_foxglove/ws_grab.py --check
+  退出：Ctrl+C
+
+[2026-12-07 20:43:35.445] [info] ================ sentry_noros ================
+[2026-12-07 20:43:35.445] [info] 配置: /home/feihu/sp_vision_25/_run/sentry.run.yaml
+[2026-12-07 20:43:35.445] [info] 控制: _run/control.json
+[2026-12-07 20:43:35.446] [info] [serial] --no-serial，使用虚拟云台
+[2026-12-07 20:43:35.810] [info] [Aimer] successfully loading shootmode
+[2026-12-07 20:43:35.811] [info] [ctl] conf=-1.00 ekf(v1=100,v2=400,R×1.00) 偏角(yaw0.00°,pitch0.00°) 门限=2.0° 模式覆盖=-1 开火=true 图像=15fps/70q/800px
+[2026-12-07 20:43:35.811] [info] ================================================
+[2026-12-07 20:43:40.849] [info] [run] mode=IDLE serial=SIM cam=NO-FRAME fps=15 yolo=8.4ms target=0 dist=0.00m rev=1
+[2026-12-07 20:43:45.863] [info] [run] mode=IDLE serial=SIM cam=NO-FRAME fps=15 yolo=6.7ms target=0 dist=0.00m rev=1
+[2026-12-07 20:43:50.875] [info] [run] mode=IDLE serial=SIM cam=NO-FRAME fps=15 yolo=7.2ms target=0 dist=0.00m rev=1
+[2026-12-07 20:43:55.879] [info] [run] mode=IDLE serial=SIM cam=NO-FRAME fps=15 yolo=6.7ms target=0 dist=0.00m rev=1
+[2026-12-07 20:44:00.215] [info] 退出。
+
+已退出。

@@ -117,8 +117,34 @@ def check_file(path):
         else:
             types.add(key.split("!")[0])
 
-    leaves, branches = check_node(layout, "layout", ids)
+    # Image 面板的配置必须是 {"imageMode": {"imageTopic": "..."}}（嵌套对象）。
+    # Foxglove 2.42 运行时读的是 config.imageMode.imageTopic；一旦把 imageMode
+    # 写成字符串（例如 "image"），这个表达式得到 undefined，面板会永远空白，
+    # 而且不报任何错误——比报错更难查，所以这里强制校验。
+    #
+    # 另外 Image 面板内部走 ThreeDeeRender，默认 config 就是 asar 里 ru("image")
+    # 的返回值：imageMode / scene / imageAnnotations / transforms / topics / layers。
+    # "Import from file" 是整份替换不合并默认值，少一个键都可能让订阅逻辑抛
+    # TypeError（表现同样是空白零报错），因此这里要求 6 个键齐全。
+    IMAGE_KEYS = ("imageMode", "scene", "imageAnnotations", "transforms", "topics", "layers")
+    for key, cfg in doc.get("configById", {}).items():
+        if not key.startswith("Image!"):
+            continue
+        cfg = cfg or {}
+        im = cfg.get("imageMode")
+        if not isinstance(im, dict):
+            errors.append(
+                f"{name}: {key} 的 imageMode 必须是对象，实际是 "
+                f"{type(im).__name__}（正确写法 {{\"imageMode\": {{\"imageTopic\": \"/xxx\"}}}}）"
+            )
+        elif not im.get("imageTopic"):
+            errors.append(f"{name}: {key} 的 imageMode.imageTopic 为空，面板会空白")
+        lacked = [k for k in IMAGE_KEYS if k not in cfg]
+        if lacked:
+            errors.append(f"{name}: {key} 缺少默认 config 键 {lacked}（导入是整份替换，"
+                          f"缺键会让面板订阅逻辑抛异常 → 空白零报错）")
 
+    leaves, branches = check_node(layout, "layout", ids)
     used = set()
 
     def collect(n):

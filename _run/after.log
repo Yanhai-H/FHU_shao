@@ -1,0 +1,20 @@
+[2026-12-06 23:03:03.881] [info] ================ sentry_noros ================
+[2026-12-06 23:03:03.881] [info] 配置: build/cpu_cfg/sentry.yaml
+[2026-12-06 23:03:03.881] [info] 控制: _run/control.json
+[2026-12-06 23:03:03.959] [info] HikRobot's daemon thread started.
+[2026-12-06 23:03:03.959] [info] [camera] 已创建，等待首帧…
+[2026-12-06 23:03:03.959] [warning] [serial] /dev/gimbal 不存在，进入虚拟云台模式（可用 control.json 的 sim_yaw_deg 驱动 3D 场景）
+[2026-12-06 23:03:03.977] [warning] MV_CC_EnumDevices failed: 0x80000006
+[2026-12-06 23:03:04.077] [warning] Unable to open usb!
+[2026-12-06 23:03:04.343] [info] [Aimer] successfully loading shootmode
+[2026-12-06 23:03:04.344] [info] [ctl] conf=-1.00 ekf(v1=100,v2=400,R×1.00) 偏角(yaw0.00°,pitch0.00°) 门限=2.0° 模式覆盖=-1 开火=true 图像=15fps/70q/800px
+[2026-12-06 23:03:04.344] [info] ================================================
+[2026-12-06 23:03:05.579] [warning] Not found camera!
+[2026-12-06 23:03:05.679] [warning] Unable to open usb!
+[2026-12-06 23:03:07.180] [warning] Not found camera!
+[2026-12-06 23:03:07.280] [warning] Unable to open usb!
+[2026-12-06 23:03:08.782] [warning] Not found camera!
+[2026-12-06 23:03:08.882] [warning] Unable to open usb!
+[2026-12-06 23:03:09.351] [info] 退出。
+[2026-12-06 23:03:09.482] [info] HikRobot's daemon thread stopped.
+[2026-12-06 23:03:09.482] [info] HikRobot destructed.

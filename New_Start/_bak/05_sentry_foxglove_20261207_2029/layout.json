@@ -1,0 +1,388 @@
+{
+  "configById": {
+    "Image!raw": {
+      "imageMode": {
+        "imageTopic": "/camera/raw"
+      }
+    },
+    "Image!ann": {
+      "imageMode": {
+        "imageTopic": "/camera/annotated"
+      }
+    },
+    "3D!scene": {
+      "general": {},
+      "cameraState": {
+        "distance": 11.0,
+        "perspective": true,
+        "phi": 62.0,
+        "thetaOffset": 42.0,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45.0,
+        "near": 0.3,
+        "far": 3000.0
+      },
+      "followMode": "follow-pose",
+      "followTf": "world",
+      "scene": {
+        "transforms": {
+          "showLabel": false
+        }
+      },
+      "transforms": {},
+      "topics": {
+        "/scene": {
+          "visible": true,
+          "showOutlines": false
+        },
+        "/camera/pose": {
+          "visible": true
+        },
+        "/camera/calib": {
+          "visible": true
+        }
+      },
+      "layers": {
+        "grid_layer": {
+          "visible": true,
+          "frameLocked": true,
+          "label": "Grid",
+          "layerId": "foxglove.Grid",
+          "frameId": "world",
+          "size": 20,
+          "divisions": 20,
+          "lineWidth": 1,
+          "color": "#248eff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    },
+    "Plot!err": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "paths": [
+        {
+          "value": "/sentry/err_yaw_deg.data",
+          "enabled": true,
+          "label": "yaw err (deg)",
+          "color": "#ff6b6b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/err_pitch_deg.data",
+          "enabled": true,
+          "label": "pitch err (deg)",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/cmd_yaw_deg.data",
+          "enabled": true,
+          "label": "cmd yaw (deg)",
+          "color": "#ffd43b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/gimbal_yaw_deg.data",
+          "enabled": true,
+          "label": "gimbal yaw (deg)",
+          "color": "#69db7c",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "deg",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Plot!dist": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "paths": [
+        {
+          "value": "/sentry/dist.data",
+          "enabled": true,
+          "label": "dist (m)",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/bullet_speed.data",
+          "enabled": true,
+          "label": "bullet speed (m/s)",
+          "color": "#9775fa",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "m / (m/s)",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Plot!perf": {
+      "showXAxis": true,
+      "showYAxis": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 30,
+      "paths": [
+        {
+          "value": "/sentry/fps.data",
+          "enabled": true,
+          "label": "fps",
+          "color": "#38d9a9",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/yolo_ms.data",
+          "enabled": true,
+          "label": "yolo (ms)",
+          "color": "#f783ac",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/loop_ms.data",
+          "enabled": true,
+          "label": "loop (ms)",
+          "color": "#a9e34b",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "fps / ms",
+      "legend": {
+        "position": "floating",
+        "visible": true
+      }
+    },
+    "Indicator!mode": {
+      "path": "/sentry/mode.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#f76707",
+          "label": "AUTO_AIM"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#495057",
+          "label": "IDLE"
+        }
+      ],
+      "fontSize": 20,
+      "style": "bulb"
+    },
+    "Indicator!cam": {
+      "path": "/sentry/camera_ok.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#37b24d",
+          "label": "CAM OK"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#c92a2a",
+          "label": "NO CAM"
+        }
+      ],
+      "fontSize": 18,
+      "style": "circle"
+    },
+    "Indicator!ser": {
+      "path": "/sentry/serial_ok.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#37b24d",
+          "label": "SERIAL"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#f59f00",
+          "label": "SIM"
+        }
+      ],
+      "fontSize": 18,
+      "style": "circle"
+    },
+    "Indicator!lock": {
+      "path": "/sentry/target_lock.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#1c7ed6",
+          "label": "LOCK"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#495057",
+          "label": "----"
+        }
+      ],
+      "fontSize": 18,
+      "style": "circle"
+    },
+    "Indicator!fire": {
+      "path": "/sentry/cmd_fire.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#e24b4a",
+          "label": "FIRE"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#3a3f4b",
+          "label": "HOLD"
+        }
+      ],
+      "fontSize": 24,
+      "style": "bulb"
+    },
+    "RawMessages!raw": {
+      "topicPath": "/sentry/raw",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "fontSize": 11
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1.0
+  },
+  "layout": {
+    "first": {
+      "first": {
+        "first": "Image!raw",
+        "second": "Image!ann",
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "second": {
+        "first": "3D!scene",
+        "second": {
+          "first": "Plot!err",
+          "second": {
+            "first": "Plot!dist",
+            "second": "Plot!perf",
+            "direction": "column",
+            "splitPercentage": 50
+          },
+          "direction": "row",
+          "splitPercentage": 58
+        },
+        "direction": "column",
+        "splitPercentage": 62
+      },
+      "direction": "row",
+      "splitPercentage": 58
+    },
+    "second": {
+      "first": "Indicator!mode",
+      "second": {
+        "first": "Indicator!cam",
+        "second": {
+          "first": "Indicator!ser",
+          "second": {
+            "first": "Indicator!lock",
+            "second": {
+              "first": "Indicator!fire",
+              "second": "RawMessages!raw",
+              "direction": "column",
+              "splitPercentage": 30
+            },
+            "direction": "column",
+            "splitPercentage": 25
+          },
+          "direction": "column",
+          "splitPercentage": 33
+        },
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 50
+    },
+    "direction": "row",
+    "splitPercentage": 76
+  }
+}

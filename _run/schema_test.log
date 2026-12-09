@@ -1,0 +1,8 @@
+[v5] 通道描述：/sentry/raw=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 316B)，/camera/annotated=foxglove.CompressedImage(+schema 316B)，/scene=foxglove.SceneUpdate
+[v5] Foxglove WebSocket: ws://127.0.0.1:8820
+[v5] UDP 9870 已绑定（plot）
+[v5] UDP 9874 已绑定（raw）
+[v5] 就绪：Foxglove 打开 ws://127.0.0.1:8820
+[v5] UDP 9875 已绑定（ann）
+[v5] 控制文件: /home/feihu/sp_vision_25/_run/control.json（Publish 面板发 /tuning 即可热调参）
+[v5] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic

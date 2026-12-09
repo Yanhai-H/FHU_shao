@@ -113,6 +113,43 @@ target_link_libraries(auto_aim io openvino::runtime tinympcstatic)
 裸命令等价于 `cmake -B build && make -C build <target> -j$(nproc)`。
 产物在 `build/` 下，名字与源文件同名。
 
+#### 相机后端：默认只编海康
+
+| 选项 | 默认 | 作用 |
+|---|---|---|
+| `SP_ENABLE_MINDVISION` | `OFF` | 是否编迈德威视(MindVision)后端。关掉后二进制 `DT_NEEDED` 里没有 `libMVSDK.so` |
+| `SP_ENABLE_ROS2` | `OFF` | 是否编 `sentry*` 等 ROS 版程序。本机 `ament_cmake` 缺 python 模块，开了会 configure 失败 |
+
+```bash
+cmake -S . -B build -DSP_ENABLE_MINDVISION=ON    # 需要迈德威视相机时
+```
+
+**为什么要默认关掉迈德威视**：本机装过大华 MVviewer，它的 SDK 与本项目的迈德威视库
+**完全同名**（都叫 `libMVSDK.so`），却没有 `CameraSetAeState`。大华还把自己注册进了
+`/etc/ld.so.conf.d`、往 `/usr/lib` 放软链、往 `~/.bashrc` 写 `LD_LIBRARY_PATH`，
+于是任何依赖 `libMVSDK.so` 的程序都会加载到错的那份，运行时崩：
+
+```
+symbol lookup error: ... undefined symbol: CameraSetAeState
+```
+
+关掉迈德威视 = 二进制根本不需要这个库 = 冲突从根上消失，比"抢加载顺序"稳。
+
+海康这边改为链接**系统安装**的 `/opt/MVS/lib/64/libMvCameraControl.so`：
+仓库内 `io/hikrobot/lib/amd64` 只有那一个 `.so`（md5 与系统版一致），缺传输层
+`libMvUsb3vTL.so`，单独用会让 `MV_CC_EnumDevices` 永远返回 `0x80000006`。
+
+想把系统里的大华痕迹也清干净（可选，但要 root）：
+
+```bash
+sudo bash 启动/kill_dahua.sh --check   # 只体检
+sudo bash 启动/kill_dahua.sh           # 清理并备份到 /var/backups/dahua-pollution/
+sudo bash 启动/kill_dahua.sh --restore # 反悔
+```
+
+不清理也能正常跑（工程已不依赖它），但大华目录里那份 ffmpeg 会顶掉 OpenCV 自己的，
+解码路径变得不可预期。
+
 ### 4.2 应用层：配置必须**裸传**（实测踩坑）
 
 `src/*.cpp` 的参数表是这样写的：

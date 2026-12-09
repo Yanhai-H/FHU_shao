@@ -2,6 +2,17 @@ cmake_minimum_required(VERSION 3.16.3)
 
 project(sp_vision)
 
+# 生成 DT_RPATH 而不是 DT_RUNPATH。
+# 原因：DT_RUNPATH 的优先级**低于** LD_LIBRARY_PATH，而这台机器的 ~/.bashrc 曾经
+#   export LD_LIBRARY_PATH=/opt/DahuaTech/MVviewer/lib:$LD_LIBRARY_PATH
+# 大华相机 SDK 与本项目迈德威视的库完全同名（都叫 libMVSDK.so），会把项目库顶掉。
+#
+# 现在这个冲突已经**从根上消除**（见 io/CMakeLists.txt 的 SP_ENABLE_MINDVISION）：
+# 默认不编迈德威视，二进制根本不需要 libMVSDK.so。
+# 这里保留 DT_RPATH 只作防御——保证链接进来的库优先取工程自带目录，
+# 不被外部环境变量或系统软链改写。
+add_link_options(-Wl,--disable-new-dtags)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_BUILD_TYPE Release)
 message(STATUS "--------------------CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}--------------------")
@@ -46,6 +57,11 @@ target_link_libraries(auto_buff_debug ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_buff
 target_link_libraries(auto_buff_debug_mpc ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_buff tools io ${CERES_LIBRARIES})
 target_link_libraries(uav ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim auto_buff tools io)
 target_link_libraries(uav_debug ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
+
+# 海康相机取帧自检（只依赖 MVS SDK，不需要 OpenCV / YOLO）
+add_executable(camera_probe tools/camera_probe.cpp)
+target_include_directories(camera_probe PRIVATE /opt/MVS/include)
+target_link_libraries(camera_probe /opt/MVS/lib/64/libMvCameraControl.so)
 
 ##################calibration################
 add_executable(capture calibration/capture.cpp)
@@ -104,12 +120,22 @@ target_link_libraries(planner_test ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim too
 add_executable(planner_test_offline tests/planner_test_offline.cpp)
 target_link_libraries(planner_test_offline ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
 
-# 检查 ROS 环境
-find_package(ament_cmake QUIET)
-find_package(rclcpp QUIET)
-find_package(std_msgs QUIET)
-find_package(rosidl_typesupport_cpp QUIET)
-find_package(sp_msgs QUIET)
+# 哨兵 · 无 ROS（功能5）：串口 Gimbal + 相机 + 自瞄，不依赖 ROS2
+add_executable(sentry_noros src/sentry_noros.cpp)
+target_link_libraries(sentry_noros ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
+
+# 检查 ROS 环境（受 SP_ENABLE_ROS2 控制，原因见 io/CMakeLists.txt 顶部注释）。
+# 本机 /opt/ros/humble 的 ament_cmake 缺 python 模块 ament_package，而 ~/.bashrc
+# 默认 source 了 humble，于是 find_package(ament_cmake) 会抛 CMake Error 直接
+# 打断 configure。默认不找；要用 sentry 等 ROS 版程序时：
+#   cmake -DSP_ENABLE_ROS2=ON ..
+if(SP_ENABLE_ROS2)
+  find_package(ament_cmake QUIET)
+  find_package(rclcpp QUIET)
+  find_package(std_msgs QUIET)
+  find_package(rosidl_typesupport_cpp QUIET)
+  find_package(sp_msgs QUIET)
+endif()
 # 只有在找到 ROS 环境时才会添加 sentry 和 publish_test
 if(ament_cmake_FOUND AND rclcpp_FOUND AND std_msgs_FOUND AND rosidl_typesupport_cpp_FOUND AND sp_msgs_FOUND)
     # 编译 sentry 和 publish_test
@@ -129,5 +155,5 @@ if(ament_cmake_FOUND AND rclcpp_FOUND AND std_msgs_FOUND AND rosidl_typesupport_
     target_link_libraries(subscribe_test ${OpenCV_LIBS} fmt::fmt tools io)
     target_link_libraries(topic_loop_test ${OpenCV_LIBS} fmt::fmt tools io)
 else()
-    message(STATUS "ROS2 environment not found, skipping ROS2-related code.")
+    message(STATUS "跳过 ROS 版程序（sentry/sentry_debug 等）：SP_ENABLE_ROS2=OFF 或 ROS2 环境不完整")
 endif()

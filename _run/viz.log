@@ -1,0 +1,55 @@
+[v5] 通道描述：/sentry/raw=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate
+[v5] Foxglove WebSocket: ws://127.0.0.1:8766
+[v5] UDP 9870 已绑定（plot）
+[v5] UDP 9874 已绑定（raw）
+[v5] 就绪：Foxglove 打开 ws://127.0.0.1:8766
+[v5] UDP 9875 已绑定（ann）
+[v5] 控制文件: /home/feihu/sp_vision_25/_run/control.json（Publish 面板发 /tuning 即可热调参）
+[v5] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
+[v5] 统计: plot=527 img=131/131 客户端=0 通道=32 图像订阅=0
+[v5] 统计: plot=1100 img=268/268 客户端=0 通道=32 图像订阅=0
+[v5] + 客户端 127.0.0.1:56896（共 1）
+[v5]   127.0.0.1 订阅 1 路（新增 1）：/sentry/err_yaw_deg
+[v5]   127.0.0.1 订阅 2 路（新增 1）：/sentry/err_pitch_deg
+[v5]   127.0.0.1 订阅 3 路（新增 1）：/sentry/cmd_yaw_deg
+[v5]   127.0.0.1 订阅 4 路（新增 1）：/sentry/gimbal_yaw_deg
+[v5]   127.0.0.1 订阅 5 路（新增 1）：/sentry/dist
+[v5]   127.0.0.1 订阅 6 路（新增 1）：/sentry/bullet_speed
+[v5]   127.0.0.1 订阅 7 路（新增 1）：/sentry/fps
+[v5]   127.0.0.1 订阅 8 路（新增 1）：/sentry/yolo_ms
+[v5]   127.0.0.1 订阅 9 路（新增 1）：/sentry/loop_ms
+[v5]   127.0.0.1 订阅 10 路（新增 1）：/sentry/tx_age_ms
+[v5]   127.0.0.1 订阅 11 路（新增 1）：/sentry/tx_seq
+[v5]   127.0.0.1 订阅 1 路（新增 1）：/sentry/raw
+[v5]   127.0.0.1 订阅 2 路（新增 1）：/sentry/mode
+[v5]   127.0.0.1 订阅 3 路（新增 1）：/sentry/camera_ok
+[v5]   127.0.0.1 订阅 4 路（新增 1）：/sentry/serial_ok
+[v5]   127.0.0.1 订阅 5 路（新增 1）：/sentry/target_lock
+[v5]   127.0.0.1 订阅 6 路（新增 1）：/sentry/cmd_fire
+[v5]   127.0.0.1 订阅 7 路（新增 1）：/camera/raw
+[v5]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
+[v5]   127.0.0.1 订阅 8 路（新增 1）：/camera/annotated
+[v5]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
+[v5]   127.0.0.1 订阅 9 路（新增 1）：/camera/calib
+[v5]   127.0.0.1 订阅 10 路（新增 1）：/scene
+[v5]   127.0.0.1 订阅 11 路（新增 1）：/sentry/err_yaw_deg
+[v5]   127.0.0.1 订阅 12 路（新增 1）：/sentry/err_pitch_deg
+[v5]   127.0.0.1 订阅 13 路（新增 1）：/sentry/cmd_yaw_deg
+[v5]   127.0.0.1 订阅 14 路（新增 1）：/sentry/gimbal_yaw_deg
+[v5]   127.0.0.1 订阅 15 路（新增 1）：/sentry/dist
+[v5]   127.0.0.1 订阅 16 路（新增 1）：/sentry/bullet_speed
+[v5]   127.0.0.1 订阅 17 路（新增 1）：/sentry/fps
+[v5]   127.0.0.1 订阅 18 路（新增 1）：/sentry/yolo_ms
+[v5]   127.0.0.1 订阅 19 路（新增 1）：/sentry/loop_ms
+[v5]   127.0.0.1 订阅 20 路（新增 1）：/sentry/tx_age_ms
+[v5]   127.0.0.1 订阅 21 路（新增 1）：/sentry/tx_seq
+[v5]   127.0.0.1 订阅 22 路（新增 1）：/tf
+[v5] 图像通道已订阅 2 路；若界面仍空白，就是客户端解码问题，请贴这段日志
+[v5] 统计: plot=1664 img=404/404 客户端=1 通道=32 图像订阅=2
+[v5] 统计: plot=2210 img=540/540 客户端=1 通道=32 图像订阅=2
+[v5] 统计: plot=2773 img=677/677 客户端=1 通道=32 图像订阅=2
+[v5] 统计: plot=3339 img=814/813 客户端=1 通道=32 图像订阅=2
+[v5] 统计: plot=3900 img=948/948 客户端=1 通道=32 图像订阅=2
+[v5] 统计: plot=4219 img=1091/1091 客户端=1 通道=32 图像订阅=2
+[v5] 统计: plot=4367 img=1239/1239 客户端=1 通道=32 图像订阅=2
+[v5] 统计: plot=4514 img=1386/1386 客户端=1 通道=32 图像订阅=2

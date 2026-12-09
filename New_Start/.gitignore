@@ -1,0 +1,7 @@
+# 运行时产物：日志、pid、python 缓存、生成的配置，不入库
+logs/
+__pycache__/
+*.pyc
+*.pid
+*.log
+_gen/

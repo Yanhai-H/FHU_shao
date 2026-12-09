@@ -14,8 +14,10 @@ namespace auto_aim
 
 struct AimPoint
 {
-  bool valid;
-  Eigen::Vector4d xyza;
+  // 必须默认初始化：没有目标时 aim() 不会写它，调用方读到未初始化内存
+  // 会得到 random 的 valid 与坐标（曾导致 3D 可视化里出现 1e-310 的幽灵瞄准点）
+  bool valid = false;
+  Eigen::Vector4d xyza = Eigen::Vector4d::Zero();
 };
 
 class Aimer

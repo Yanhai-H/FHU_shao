@@ -1,0 +1,20 @@
+[2026-12-06 22:47:32.671] [info] ================ sentry_noros ================
+[2026-12-06 22:47:32.671] [info] 配置: build/cpu_cfg/sentry.yaml
+[2026-12-06 22:47:32.671] [info] 控制: _run/control.json
+[2026-12-06 22:47:32.751] [info] [camera] 已创建，等待首帧…
+[2026-12-06 22:47:32.751] [warning] [serial] /dev/gimbal 不存在，进入虚拟云台模式（可用 control.json 的 sim_yaw_deg 驱动 3D 场景）
+[2026-12-06 22:47:32.751] [info] HikRobot's daemon thread started.
+[2026-12-06 22:47:32.769] [warning] MV_CC_EnumDevices failed: 0x80000006
+[2026-12-06 22:47:32.870] [warning] Unable to open usb!
+[2026-12-06 22:47:33.194] [info] [Aimer] successfully loading shootmode
+[2026-12-06 22:47:33.195] [info] [ctl] conf=-1.00 ekf(v1=100,v2=400,R×1.00) 偏角(yaw0.00°,pitch0.00°) 门限=2.0° 模式覆盖=-1 开火=true 图像=15fps/70q/800px
+[2026-12-06 22:47:33.195] [info] ================================================
+[2026-12-06 22:47:34.371] [warning] Not found camera!
+[2026-12-06 22:47:34.471] [warning] Unable to open usb!
+[2026-12-06 22:47:35.973] [warning] Not found camera!
+[2026-12-06 22:47:36.073] [warning] Unable to open usb!
+[2026-12-06 22:47:37.574] [warning] Not found camera!
+[2026-12-06 22:47:37.674] [warning] Unable to open usb!
+[2026-12-06 22:47:38.230] [info] [run] mode=IDLE serial=SIM cam=NO-FRAME fps=15 yolo=11.6ms target=0 dist=0.00m rev=1
+[2026-12-06 22:47:39.176] [warning] Not found camera!
+[2026-12-06 22:47:39.276] [warning] Unable to open usb!

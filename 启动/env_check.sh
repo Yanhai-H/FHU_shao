@@ -189,8 +189,14 @@ if ldconfig -p 2>/dev/null | grep -q "libMvCameraControl"; then
 else
   warn "MvCameraControl: 未注册（ldconfig 里找不到）"
 fi
-if [ -f "$ROOT/io/mindvision/lib/amd64/libMVSDK.so" ]; then
-  info "迈德威视 libMVSDK.so 在项目内；启动器已把它前置到 LD_LIBRARY_PATH，避免大华同名旧库"
+# 相机后端：默认「海康专用构建」，二进制不该再依赖 libMVSDK.so
+if [ -x "$BUILD/sentry_noros" ] && readelf -d "$BUILD/sentry_noros" 2>/dev/null | grep -q 'libMVSDK\.so'; then
+  warn "相机后端: 仍是含迈德威视的旧构建（依赖 libMVSDK.so），建议重新 cmake"
+else
+  ok "相机后端: 海康专用构建（不依赖 libMVSDK.so，与大华同名库无冲突）"
+fi
+if ldconfig -p 2>/dev/null | grep -q "DahuaTech"; then
+  info "系统里仍有大华 SDK 注册（可用 sudo bash 启动/kill_dahua.sh 清掉，非必需）"
 fi
 
 # ---------------------------------------------------------------- 结论 ------
