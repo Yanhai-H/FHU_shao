@@ -125,8 +125,9 @@
   <section class="card">
     <h2>② 字节编辑器（加字节 / 改值）</h2>
     <div class="row">
-      <button id="tplDown">下行 29 B 模板</button>
-      <button id="tplUp">上行 43 B 模板</button>
+      <button id="tplDown">云台 29 B</button>
+      <button id="tplUp">上报 43 B</button>
+      <button id="tplNav">导航 13 B</button>
       <button id="btnCrc">重算 CRC</button>
       <button class="danger" id="btnClear">清空</button>
     </div>
@@ -200,6 +201,10 @@
  * ==========================================================================*/
 
 var DOWN_LEN = 29, UP_LEN = 43, HEAD = [0x53, 0x50];
+/* 独立的导航帧：'S','N' + mode + vx f32 + wz f32 + crc = 13 B
+   （29 B 云台帧一个字都没动，两帧共存于同一条串口，靠帧头分流） */
+var NAV_LEN = 13, NAV_HEAD = [0x53, 0x4E];
+var NAV_MODES = { 0: "停车", 1: "正常", 2: "急停" };
 
 var CRC_TABLE = (function () {
   var t = new Uint16Array(256), i, j, c;
@@ -264,11 +269,31 @@ function makeUp(mode, q, yaw, yawVel, pitch, pitchVel, speed, count) {
 
 var MODE_UP = { 0: "IDLE 空闲", 1: "AUTO_AIM 自瞄", 2: "SMALL_BUFF 小符", 3: "BIG_BUFF 大符" };
 
+function makeNav(mode, vx, wz) {
+  var b = new Uint8Array(NAV_LEN);
+  b[0] = NAV_HEAD[0]; b[1] = NAV_HEAD[1]; b[2] = mode & 0xFF;
+  f32set(b, 3, vx); f32set(b, 7, wz);
+  return fixCrc(b);
+}
+function isNavHead(b) { return b.length >= 2 && b[0] === NAV_HEAD[0] && b[1] === NAV_HEAD[1]; }
+function decodeNavFrame(b) {
+  return { mode: b[2], mode_str: NAV_MODES[b[2]] || "?", vx: f32get(b, 3), wz: f32get(b, 7) };
+}
+
 /* 把一帧解释成 [{off, name, val, unit, kind}]，用于右侧面板。
  * 29 B → 标准下行 6 槽；43 B → 标准上行；其它长度 → 从偏移 3 起按 f32 铺，
  * 剩余不足 4 B 的尾部单列（这就是"加字节"之后的样子）。 */
 function describe(b) {
   var out = [], deg = 57.29577951308232, i, off, bodyEnd = b.length - 2;
+  if (isNavHead(b)) {                       // 'S','N' → 导航帧，字段完全不同
+    out.push({ off: 0, name: "head", val: "SN", unit: "", kind: "head" });
+    if (b.length > 2) out.push({ off: 2, name: "mode", val: b[2], unit: "", kind: "navmode" });
+    if (b.length >= 7) out.push({ off: 3, name: "vx", val: f32get(b, 3), unit: "m/s", kind: "f32" });
+    if (b.length >= 11) out.push({ off: 7, name: "wz", val: f32get(b, 7), unit: "rad/s", kind: "f32" });
+    if (b.length >= 2) out.push({ off: b.length - 2, name: "crc16",
+      val: hex2(b[b.length - 2]) + " " + hex2(b[b.length - 1]), unit: crcOk(b) ? "OK" : "坏", kind: "crc" });
+    return out;
+  }
   if (isHead(b)) out.push({ off: 0, name: "head", val: "SP", unit: "", kind: "head" });
   if (b.length > 2) out.push({ off: 2, name: "mode", val: b[2], unit: "", kind: "mode" });
 
@@ -315,10 +340,11 @@ function hexBytes(b) {
 }
 
 /* 字节流 → 帧，自同步：CRC 失败只滑 1 字节重找 'S','P'（与 C++ 的 read_thread 同策略） */
-function Parser(len, decode) {
+function Parser(len, decode, head) {
   this.buf = [];
   this.len = len;
   this.decode = decode || null;
+  this.head = head || HEAD;
   this.bad = 0;
 }
 Parser.prototype.feed = function (chunk) {
@@ -327,9 +353,12 @@ Parser.prototype.feed = function (chunk) {
   while (true) {
     var head = -1;
     for (i = 0; i + 1 < this.buf.length; i++) {
-      if (this.buf[i] === HEAD[0] && this.buf[i + 1] === HEAD[1]) { head = i; break; }
+      if (this.buf[i] === this.head[0] && this.buf[i + 1] === this.head[1]) { head = i; break; }
     }
-    if (head < 0) { this.buf = (this.buf.length && this.buf[this.buf.length - 1] === HEAD[0]) ? [HEAD[0]] : []; break; }
+    if (head < 0) {
+      this.buf = (this.buf.length && this.buf[this.buf.length - 1] === this.head[0]) ? [this.head[0]] : [];
+      break;
+    }
     if (head) { this.buf.splice(0, head); }
     if (this.buf.length < this.len) break;
     frame = new Uint8Array(this.buf.slice(0, this.len));
@@ -356,7 +385,9 @@ function decodeUpFrame(b) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { CRC_TABLE: CRC_TABLE, crc16: crc16, fixCrc: fixCrc, crcOk: crcOk,
                      makeDown: makeDown, makeUp: makeUp, describe: describe, hexBytes: hexBytes,
-                     Parser: Parser, decodeUpFrame: decodeUpFrame, DOWN_LEN: DOWN_LEN, UP_LEN: UP_LEN };
+                     Parser: Parser, decodeUpFrame: decodeUpFrame, DOWN_LEN: DOWN_LEN, UP_LEN: UP_LEN,
+                     makeNav: makeNav, decodeNavFrame: decodeNavFrame, NAV_LEN: NAV_LEN,
+                     isNavHead: isNavHead };
 }
 </script>
 
@@ -456,6 +487,14 @@ function renderFields() {
   for (i = 0; i < rows.length; i++) {
     r = rows[i];
     var label = FIELD_LABELS[r.name] || r.name;
+    if (r.kind === "navmode") {
+      html.push('<tr><td class="n">mode</td><td><select data-off="2" data-kind="navmode">'
+        + [0, 1, 2].map(function (m) {
+            return '<option value="' + m + '"' + (m === r.val ? " selected" : "") + '>'
+                 + m + " " + (NAV_MODES[m] || "") + '</option>';
+          }).join("") + '</select></td><td class="u">u8</td></tr>');
+      continue;
+    }
     if (r.kind === "mode") {
       html.push('<tr><td class="n">mode</td><td><select data-off="2" data-kind="mode">'
         + [0, 1, 2, 3].map(function (m) {
@@ -478,7 +517,7 @@ function renderFields() {
   Array.prototype.forEach.call($("fields").querySelectorAll("input,select"), function (el) {
     el.addEventListener("change", function () {
       var off = +el.dataset.off, kind = el.dataset.kind, v = parseFloat(el.value);
-      if (kind === "mode") { state.bytes[2] = (+el.value) & 0xFF; }
+      if (kind === "mode" || kind === "navmode") { state.bytes[2] = (+el.value) & 0xFF; }
       else if (isNaN(v)) { renderFields(); return; }
       else if (kind === "u16") { new DataView(state.bytes.buffer).setUint16(off, Math.round(v) & 0xFFFF, true); }
       else { f32set(state.bytes, off, v); }
@@ -486,9 +525,11 @@ function renderFields() {
     });
   });
   var names = rows.filter(function (x) { return x.kind === "f32"; }).map(function (x) { return x.name; }).join(" · ");
-  $("structHint").textContent = (state.bytes.length === DOWN_LEN ? "按下行 29 B 解码："
-      : state.bytes.length === UP_LEN ? "按上行 43 B 解码：" : "非标准长度（" + state.bytes.length + " B），按 f32 铺：")
-      + names + (crcOk(state.bytes) ? "" : "（CRC 现在不对，改完值会自动重算）");
+  var mode0 = isNavHead(state.bytes) ? "按导航 13 B（'S','N'）解码：" :
+      state.bytes.length === DOWN_LEN ? "按云台下行 29 B 解码：" :
+      state.bytes.length === UP_LEN ? "按上报 43 B 解码：" :
+      "非标准长度（" + state.bytes.length + " B），按 f32 铺：";
+  $("structHint").textContent = mode0 + names + (crcOk(state.bytes) ? "" : "（CRC 现在不对，改完值会自动重算）");
 }
 
 function parseHexInput(text) {
@@ -509,6 +550,7 @@ if (!("serial" in navigator)) {
 }
 
 var upParser = new Parser(UP_LEN, decodeUpFrame);
+var navParser = new Parser(NAV_LEN, decodeNavFrame, NAV_HEAD);
 var upCount = 0, upBad = 0, upT0 = 0;
 
 function onSerialChunk(u8) {
@@ -516,6 +558,11 @@ function onSerialChunk(u8) {
   upT0 = upT0 || performance.now();
   var frames = upParser.feed(u8);
   for (var i = 0; i < frames.length; i++) showUp(frames[i]);
+  var navs = navParser.feed(u8);
+  for (var k = 0; k < navs.length; k++) {
+    logLine("rx", "NAV#" + (navParser.n || 0) + " mode=" + navs[k].mode_str
+      + " vx=" + navs[k].vx.toFixed(3) + " m/s wz=" + navs[k].wz.toFixed(3) + " rad/s");
+  }
 }
 var lastRGB = 0;
 
@@ -734,6 +781,10 @@ document.addEventListener("DOMContentLoaded", function () {
   $("tplDown").addEventListener("click", function () {
     state.bytes = makeDown(1, 0, 0, 0, -0.2, 0, 0); state.sel = -1; touch(false);
     logLine("nav", "载入下行 29 B 模板");
+  });
+  $("tplNav").addEventListener("click", function () {
+    state.bytes = makeNav(1, 0.40, 0.00); state.sel = -1; touch(false);
+    logLine("nav", "载入导航 13 B 模板（'S','N' + mode + vx + wz + CRC）");
   });
   $("tplUp").addEventListener("click", function () {
     state.bytes = makeUp(1, [1, 0, 0, 0], 0, 0, 0, 0, 22, 0); state.sel = -1; touch(false);

@@ -66,6 +66,7 @@ const std::string keys =
   "{no-camera      |                          | 不打开相机，用占位图}"
   "{img-port       | 9874                     | 原图 JPEG 的 UDP 端口}"
   "{ann-port       | 9875                     | 标注图 JPEG 的 UDP 端口}"
+  "{nav-port       | 9877                     | 底盘导航指令 UDP 端口（0=不接收，也就不发导航帧）}"
   "{control        | _run/control.json        | 调参/控制文件，热更新}";
 
 // ---------------------------------------------------------------- 共享状态
@@ -186,6 +187,117 @@ private:
   std::thread thread_;
 };
 
+// ---------------------------------------------------------------- 导航指令入口
+
+/// 底盘导航指令（UDP 9877）。来源是 Python 侧的雷达 A*（lidar_bridge 的 NavSender），
+/// 但**串口只有 C++ 这一个持有者**，所以必须由这里转成 13 B 的 'S','N' 帧下发，
+/// 不能让 Python 再开一次 /dev/gimbal（会直接抢不到串口）。
+///
+/// 这里只做三件事：收、判新鲜、交给主循环去限幅和发送。
+/// 不做控制律，也不缓存历史——永远只认最新一条。
+class NavLink
+{
+public:
+  struct Cmd
+  {
+    uint8_t mode = 0;   // 0 停车 1 正常 2 急停
+    float vx = 0;
+    float wz = 0;
+    uint32_t seq = 0;
+    bool ever = false;
+    std::chrono::steady_clock::time_point t;
+  };
+
+  explicit NavLink(int port)
+  {
+    fd_ = ::socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd_ < 0) {
+      tools::logger()->warn("[nav] socket 创建失败，导航帧不会下发");
+      return;
+    }
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(uint16_t(port));
+    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (::bind(fd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {
+      tools::logger()->warn("[nav] 绑定 UDP {} 失败（被占用？），导航帧不会下发", port);
+      ::close(fd_);
+      fd_ = -1;
+      return;
+    }
+    port_ = port;
+    thread_ = std::thread([this] { loop(); });
+    tools::logger()->info("[nav] 导航指令入口 UDP {} 已开（{{\"mode\":1,\"vx\":0.4,\"wz\":0.2}}）", port);
+  }
+
+  ~NavLink()
+  {
+    quit_ = true;
+    if (thread_.joinable()) thread_.join();
+    if (fd_ >= 0) ::close(fd_);
+  }
+
+  NavLink(const NavLink &) = delete;
+  NavLink & operator=(const NavLink &) = delete;
+
+  bool ok() const { return fd_ >= 0; }
+  uint64_t packets() const { return packets_.load(); }
+
+  Cmd latest()
+  {
+    std::lock_guard<std::mutex> lock(m_);
+    return cmd_;
+  }
+
+private:
+  void loop()
+  {
+    while (!quit_) {
+      fd_set fds;
+      FD_ZERO(&fds);
+      FD_SET(fd_, &fds);
+      timeval tv{0, 100000};  // 100 ms
+      int n = ::select(fd_ + 1, &fds, nullptr, nullptr, &tv);
+      if (n <= 0) continue;
+
+      char buf[512];
+      ssize_t len = ::recvfrom(fd_, buf, sizeof(buf) - 1, 0, nullptr, nullptr);
+      if (len <= 0) continue;
+      buf[len] = '\0';
+      packets_++;
+
+      json j;
+      try {
+        j = json::parse(buf);
+      } catch (...) {
+        tools::logger()->warn("[nav] 指令不是合法 JSON，丢弃：{}", buf);
+        continue;
+      }
+      if (!j.is_object()) continue;
+
+      Cmd c;
+      c.mode = uint8_t(std::clamp(j.value("mode", 1), 0, 2));
+      c.vx = float(j.value("vx", 0.0));
+      c.wz = float(j.value("wz", 0.0));
+      c.seq = j.value("seq", 0u);
+      c.ever = true;
+      c.t = std::chrono::steady_clock::now();
+      {
+        std::lock_guard<std::mutex> lock(m_);
+        cmd_ = c;
+      }
+    }
+  }
+
+  int fd_ = -1;
+  int port_ = 0;
+  std::mutex m_;
+  Cmd cmd_;
+  std::atomic<bool> quit_{false};
+  std::atomic<uint64_t> packets_{0};
+  std::thread thread_;
+};
+
 // ---------------------------------------------------------------- 图像发送
 
 /// UDP 分片发 JPEG。头 12 字节：'I','M','G','1' + frame_id(u32) + seq(u16) + total(u16)
@@ -272,6 +384,13 @@ struct Control
   int jpeg_quality = 70;
   int img_max_side = 800;
   bool publish_images = true;
+
+  // 导航（独立的 13 B 'S','N' 帧，与 29 B 云台帧互不影响）
+  bool nav_enable = true;      // false = 只收指令不下发（用来对比"发了/没发"）
+  double nav_max_vx = 1.2;     // 前进速度限幅 m/s
+  double nav_max_wz = 2.0;     // 转向角速度限幅 rad/s
+  double nav_timeout_ms = 500; // 超时没新指令 → 发 mode=0 停车（不是继续走旧值）
+  double nav_rate_hz = 20.0;   // 导航帧下发频率
 };
 
 double pick(const json & j, const char * k, double fallback)
@@ -321,6 +440,13 @@ bool apply_control(const std::string & text, Control & c, bool log_it)
   c.jpeg_quality = int(std::clamp(pick(j, "jpeg_quality", double(c.jpeg_quality)), 20.0, 95.0));
   c.img_max_side = int(std::clamp(pick(j, "img_max_side", double(c.img_max_side)), 320.0, 1920.0));
   c.publish_images = j.value("publish_images", c.publish_images);
+
+  // 导航帧参数：热改 control.json 就能限速/关掉，不需要重启
+  c.nav_enable = j.value("nav_enable", c.nav_enable);
+  c.nav_max_vx = std::clamp(pick(j, "nav_max_vx", c.nav_max_vx), 0.05, 3.0);
+  c.nav_max_wz = std::clamp(pick(j, "nav_max_wz", c.nav_max_wz), 0.05, 6.0);
+  c.nav_timeout_ms = std::clamp(pick(j, "nav_timeout_ms", c.nav_timeout_ms), 50.0, 5000.0);
+  c.nav_rate_hz = std::clamp(pick(j, "nav_rate_hz", c.nav_rate_hz), 1.0, 50.0);
 
   if (j.contains("camera") && j["camera"].is_object()) {
     c.exposure_ms = pick(j["camera"], "exposure_ms", c.exposure_ms);
@@ -423,6 +549,9 @@ int main(int argc, char * argv[])
   const bool no_camera = cli.has("no-camera");
   const uint16_t img_port = uint16_t(cli.get<int>("img-port"));
   const uint16_t ann_port = uint16_t(cli.get<int>("ann-port"));
+  // ⚠ cv::CommandLineParser 只认 "--key=value"，"--nav-port 9877" 会被解析成 0（空值）。
+  //   9 行上面所有带值的选项都一样，start.sh 里必须写成 --nav-port=9877。
+  const int nav_port = cli.get<int>("nav-port");
   const fs::path control_path(cli.get<std::string>("control"));
 
   tools::logger()->info("================ sentry_noros ================");
@@ -485,6 +614,15 @@ int main(int argc, char * argv[])
   tools::Plotter plotter;
   ImageSender sender_raw(img_port);
   ImageSender sender_ann(ann_port);
+  // 导航指令入口：**即使没有串口也照建**。
+  // 理由：没有硬件时要能验证"Python 有没有把指令发过来、解析对不对"，
+  // 建了才能看到 /sentry/nav_packets 在涨；不能因为发不出去就把入口也关了。
+  std::unique_ptr<NavLink> nav_link;
+  if (nav_port > 0) {
+    nav_link = std::make_unique<NavLink>(nav_port);
+    if (!nav_link->ok()) nav_link.reset();
+    if (!gimbal) tools::logger()->info("[nav] 当前没有串口：只收指令、不发帧（nav_sent 恒 0）");
+  }
   tools::Exiter exiter;
 
   // ---- 控制文件首次加载
@@ -515,6 +653,22 @@ int main(int argc, char * argv[])
   int fps_n = 0;
   auto fps_win = t0;
   double yaw_vel_lp = 0;
+
+  // 导航帧记账（同样只在本机记录）：发了几包、下发的到底是什么值、指令多旧
+  uint64_t nav_tx_seq = 0;
+  int nav_mode_tx = 0;
+  double nav_vx_tx = 0;
+  double nav_wz_tx = 0;
+  double nav_age_ms = -1;   // -1 = 从来没收到过指令
+  // "收到什么" 与 "发出什么" 必须分开记：
+  //   nav_rx_* = 最近一条 UDP 指令的原始值（未限幅、未做超时判定）；
+  //   nav_*_tx = 真正写进串口那一帧的值。
+  //   没有串口时两者会不一致（rx 有值、tx 全 0），这不是 bug，是本题的观测点。
+  int nav_rx_mode = -1;     // -1 = 没收到过
+  double nav_rx_vx = 0;
+  double nav_rx_wz = 0;
+  bool nav_sent = false;
+  auto next_nav = t0;       // 下次该发导航帧的时刻（独立于图像帧率）
 
   while (!exiter.exit()) {
     const auto now = std::chrono::steady_clock::now();
@@ -641,6 +795,44 @@ int main(int argc, char * argv[])
       tx_sent = true;
     } else {
       tx_sent = false;  // 本帧没发，tx_seq 不涨，下一包与上一包的差就是漏掉的帧数
+    }
+
+    // ---- 5b. 导航帧（13 B 'S','N'）：独立频率，不受图像帧率影响
+    //
+    // 安全策略按"最坏情况"设计：
+    //   * 只有串口活着才发（serial_live），否则连停车帧都发不出去；
+    //   * 指令超过 nav_timeout_ms 没更新 → 发 mode=0（停车），绝不用旧速度继续走；
+    //   * vx/wz 在视觉侧先限幅，电控再有自己的限幅也不会冲突；
+    //   * 没有串口/没开 nav_enable 时一帧都不发，nav_sent 老实报 0。
+    nav_sent = false;
+    // 先无条件记录"这一拍收到的原始指令"，与后面能不能发出去无关。
+    {
+      const auto rx = nav_link ? nav_link->latest() : NavLink::Cmd{};
+      nav_rx_mode = rx.ever ? int(rx.mode) : -1;
+      nav_rx_vx = rx.ever ? double(rx.vx) : 0.0;
+      nav_rx_wz = rx.ever ? double(rx.wz) : 0.0;
+    }
+    if (nav_link && ctl.nav_enable && serial_live) {
+      const auto cmd = nav_link->latest();
+      nav_age_ms = cmd.ever ? tools::delta_time(now, cmd.t) * 1e3 : -1.0;
+      const bool fresh = cmd.ever && nav_age_ms <= ctl.nav_timeout_ms;
+      uint8_t m = (fresh && cmd.mode != 0) ? cmd.mode : 0;
+
+      if (now >= next_nav) {
+        // 用"当前 + 一个周期"而不是累加，避免某一帧卡住后连续补发一串旧帧
+        next_nav = now + std::chrono::microseconds(int64_t(1e6 / std::max(1.0, ctl.nav_rate_hz)));
+        nav_vx_tx = m ? std::clamp(double(cmd.vx), -ctl.nav_max_vx, ctl.nav_max_vx) : 0.0;
+        nav_wz_tx = m ? std::clamp(double(cmd.wz), -ctl.nav_max_wz, ctl.nav_max_wz) : 0.0;
+        nav_mode_tx = int(m);
+        gimbal->send_nav(m, float(nav_vx_tx), float(nav_wz_tx));
+        nav_tx_seq++;
+        nav_sent = true;
+      }
+    } else {
+      nav_age_ms = nav_link ? (nav_link->latest().ever
+                                 ? tools::delta_time(now, nav_link->latest().t) * 1e3
+                                 : -1.0)
+                            : -1.0;
     }
 
     // ---- 6. 标注图（识别结果全部画出来）
@@ -805,6 +997,19 @@ int main(int argc, char * argv[])
     d["tx_ts_ms"] = tx_ts_ms;
     d["tx_age_ms"] = tx_sent ? tools::delta_time(now, img_t) * 1e3 : 0.0;
 
+    // 导航帧记账：nav_age_ms = -1 表示从来没收到过指令（不是"指令很旧"）
+    d["nav_sent"] = nav_sent ? 1 : 0;
+    d["nav_mode"] = nav_mode_tx;          // 0 停车 / 1 正常 / 2 急停（真正发出去的）
+    d["nav_vx"] = nav_vx_tx;
+    d["nav_wz"] = nav_wz_tx;
+    d["nav_age_ms"] = nav_age_ms;
+    d["nav_tx_seq"] = double(nav_tx_seq);
+    d["nav_packets"] = nav_link ? double(nav_link->packets()) : 0.0;
+    // 收到的原始指令（-1 = 没收到过）：排查"Python 到底发没发 / 我们到底收没收到"
+    d["nav_rx_mode"] = nav_rx_mode;
+    d["nav_rx_vx"] = nav_rx_vx;
+    d["nav_rx_wz"] = nav_rx_wz;
+
     d["yolo_ms"] = tools::delta_time(t_yolo1, t_yolo0) * 1e3;
     d["loop_ms"] = loop_ms;
     d["fps"] = fps;
@@ -825,10 +1030,12 @@ int main(int argc, char * argv[])
       last_log = now;
       tools::logger()->info(
         "[run] mode={} serial={} cam={} fps={:.0f} yolo={:.1f}ms target={} dist={:.2f}m rev={} "
-        "tx={}{}",
+        "tx={}{} nav={}/m{} vx={:.2f} wz={:.2f} rx=m{} {:.2f}/{:.2f} {:.0f}ms",
         mode_i == 1 ? "AUTO_AIM" : "IDLE", serial_live ? "OK" : "SIM",
         got_frame ? "OK" : "NO-FRAME", fps, tools::delta_time(t_yolo1, t_yolo0) * 1e3,
-        int(targets.size()), dist, auto_aim::tuning().revision, tx_seq, tx_sent ? "" : "(skip)");
+        int(targets.size()), dist, auto_aim::tuning().revision, tx_seq, tx_sent ? "" : "(skip)",
+        nav_tx_seq, nav_mode_tx, nav_vx_tx, nav_wz_tx,
+        nav_rx_mode, nav_rx_vx, nav_rx_wz, nav_age_ms);
     }
 
     if (want_gui) {

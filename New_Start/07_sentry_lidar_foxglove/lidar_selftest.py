@@ -87,6 +87,14 @@ class Opts:
     map_fps = 2.0
     map_scale = 2
 
+    # 导航下发（13 B 'S','N'）：自检里 nav_port=0 不真发
+    nav_port = 0
+    nav_send = True
+    nav_rate = 20.0
+    nav_max_vx = 0.8
+    nav_max_wz = 1.5
+    nav_arrive = 0.35
+
 
 def main():
     print("功能7 离线自检")
@@ -189,6 +197,44 @@ def main():
     bad = bytearray(up)
     bad[20] ^= 0xFF
     check(ep.decode_gimbal(bytes(bad)) is None, "CRC 错误能被拒（改 1 个字节）")
+
+    print("-" * 60)
+    print("8) 导航帧（13 B 'S','N'）与下发判定")
+    nav = ep.encode_nav(1, 0.45, -0.20)
+    check(len(nav) == 13 and nav[:2] == b"SN", "导航帧 %d 字节、帧头 'S','N'" % len(nav))
+    check(ep.decode_nav(nav)["mode_str"] == "正常", "mode=1 解码为正常")
+    check(ep.decode_nav(ep.encode_nav(0, 0.0, 0.0))["mode_str"] == "停车", "mode=0 解码为停车")
+    badnav = bytearray(nav)
+    badnav[2] ^= 0xFF
+    check(ep.decode_nav(bytes(badnav)) is None, "导航帧 CRC 错误能被拒")
+
+    saved = (pub.receiver, pub.nav.goal, pub.nav.dist, pub.nav.vx, pub.nav.w,
+             pub.nav.path, pub.nav.guide)
+    # 自检进程没 start()，pub.receiver 本身就是 None —— 不能拿它当"有雷达"来恢复，
+    # 否则后面几个用例全被"无雷达 → 停车"提前 return 掉。用哨兵对象只满足"非 None"判定。
+    fake_rx = object()
+    pub.receiver = None
+    check(pub._nav_command()[0] == 0, "无雷达 → 停车")
+    pub.receiver = fake_rx
+    pub.nav.goal = None
+    check(pub._nav_command()[0] == 0, "无目标 → 停车")
+    # 有目标但没路径（没地图/目标在未知区）：必须停车，不能发 mode=1 配零速
+    pub.nav.goal = (2.0, 0.0); pub.nav.dist = 1.5
+    pub.nav.path = np.empty((0, 2)); pub.nav.vx = pub.nav.w = 0.0
+    pub.nav.guide = "暂无可通行路径（目标在未知区或净空不足）"
+    mode, vx, wz, why = pub._nav_command()
+    check(mode == 0 and vx == 0.0 and wz == 0.0,
+          "有目标无路径 → 停车（why=%s）" % why)
+    # 有路径：限幅到配置上限
+    pub.nav.path = np.array([[0.0, 0.0], [1.0, 0.0]])
+    pub.nav.vx = 9.0; pub.nav.w = -9.0
+    mode, vx, wz, why = pub._nav_command()
+    check(mode == 1 and abs(vx - 0.8) < 1e-9 and abs(wz + 1.5) < 1e-9,
+          "限幅到 vx=%.2f wz=%.2f（why=%s）" % (vx, wz, why))
+    pub.nav.dist = 0.2
+    check(pub._nav_command()[0] == 0, "到达 0.2 m → 停车")
+    (pub.receiver, pub.nav.goal, pub.nav.dist, pub.nav.vx, pub.nav.w,
+     pub.nav.path, pub.nav.guide) = saved
 
     print("-" * 60)
     if failures:

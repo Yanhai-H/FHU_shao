@@ -7,6 +7,8 @@
 #   ./start.sh --lidar-ip 192.168.1.12   跳过广播发现，直连指定雷达
 #   ./start.sh --clearance 0.35          规划净空半径（米）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
+#   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
+#   ./start.sh --nav-max-vx 0.5          底盘前进速度上限（m/s，默认 0.8）
 #   ./start.sh -c demo          换配置（configs/demo.yaml），可写路径
 #   ./start.sh --no-foxglove   只跑哨兵（不开可视化服务与界面）
 #   ./start.sh --no-camera     强制无相机（黑图，验证链路）
@@ -70,6 +72,10 @@ Z_MIN=-0.25
 Z_MAX=0.65
 CLEARANCE=0.28
 GOAL_PORT=9876
+NAV_PORT=9877
+USE_NAV_SEND=1
+NAV_MAX_VX=0.8
+NAV_MAX_WZ=1.5
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -111,6 +117,17 @@ while [ $# -gt 0 ]; do
     --goal-port)
       [ $# -ge 2 ] || { echo "[错误] $1 需要端口号（0=关闭）"; exit 2; }
       LIDAR_ARGS+=(--goal-port "$2"); GOAL_PORT="$2"; shift 2; continue ;;
+    --nav-port)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要端口号（0=关闭下发）"; exit 2; }
+      NAV_PORT="$2"; shift 2; continue ;;
+    --nav-send)    USE_NAV_SEND=1 ;;
+    --no-nav-send) USE_NAV_SEND=0 ;;
+    --nav-max-vx)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要速度上限（m/s）"; exit 2; }
+      NAV_MAX_VX="$2"; shift 2; continue ;;
+    --nav-max-wz)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要角速度上限（rad/s）"; exit 2; }
+      NAV_MAX_WZ="$2"; shift 2; continue ;;
     --foxglove)    USE_FOXGLOVE=1 ;;
     --no-camera)   USE_CAMERA=0 ;;
     --no-serial)   USE_SERIAL=0 ;;
@@ -371,6 +388,11 @@ if [ "$USE_LIDAR" -eq 1 ]; then
     warn "  确认没有 Livox Viewer / 其它驱动占着 56000/56101/56301"
   fi
   [ "$GOAL_PORT" -gt 0 ] && info "目的地：3D!map 双击地面，或 echo '{\"x\":1.5,\"y\":0}' | nc -u -w0 127.0.0.1 $GOAL_PORT"
+  if [ "$USE_NAV_SEND" -eq 1 ] && [ "$NAV_PORT" -gt 0 ]; then
+    info "底盘下发：13 B 'S','N' 帧 20 Hz（vx≤${NAV_MAX_VX} m/s，wz≤${NAV_MAX_WZ} rad/s，指令超时 0.5 s 自动停车）"
+  else
+    warn "底盘下发已关闭（--no-nav-send / --nav-port 0）：只显示建议速度，底盘不会动"
+  fi
 else
   info "已关闭（--no-lidar），等价功能6"
 fi
@@ -388,6 +410,9 @@ if [ "$USE_FOXGLOVE" -eq 1 ]; then
   else
     LIDAR_ARGS+=(--no-lidar)
   fi
+  # 导航下发参数只给可视化服务：它把 vx/w 发给 C++，由 C++ 写串口
+  LIDAR_ARGS+=(--nav-port "$NAV_PORT" --nav-max-vx "$NAV_MAX_VX" --nav-max-wz "$NAV_MAX_WZ")
+  [ "$USE_NAV_SEND" -eq 0 ] && LIDAR_ARGS+=(--no-nav-send)
   /usr/bin/python3 "$VIZ" --ws-port "$WS_PORT" --plot-port "$PLOT_PORT" \
       --img-port "$IMG_PORT" --ann-port "$ANN_PORT" \
       --control "$RUN/control.json" --config "$CFG_RUN" \
@@ -412,6 +437,12 @@ sec "7. 启动哨兵"
 ARGS=("$CFG_RUN")
 [ "$USE_CAMERA" -eq 0 ] && ARGS+=(--no-camera)
 [ "$USE_SERIAL" -eq 0 ] && ARGS+=(--no-serial)
+# ⚠ 机器可读：C++ 的 cv::CommandLineParser 只认 --key=value，空格写法会把值丢成 0
+if [ "$USE_NAV_SEND" -eq 1 ] && [ "$USE_LIDAR" -eq 1 ] && [ "$NAV_PORT" -gt 0 ]; then
+  ARGS+=("--nav-port=$NAV_PORT")
+else
+  ARGS+=("--nav-port=0")
+fi
 [ ${#EXTRA[@]} -gt 0 ] && ARGS+=("${EXTRA[@]}")
 
 if [ "$USE_FOXGLOVE" -eq 1 ] && [ -n "${DISPLAY:-}" ] && [ -n "$FG_BIN" ]; then

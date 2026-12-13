@@ -1,0 +1,4 @@
+A 无指令:      nav_age_ms=-1.0 nav_packets=0.0 nav_sent=0 nav_mode=0
+B 刚发指令:    nav_age_ms=2932.8 nav_packets=1.0 nav_wz=0.0 nav_vx=0.0
+C 超时后:      nav_age_ms=4150.6 nav_mode=0 nav_sent=0
+D 极端值:      nav_packets=2.0（包数应 +1）

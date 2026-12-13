@@ -550,6 +550,20 @@ PLOT_TOPICS = [
     ("tx_age_ms", "/sentry/tx_age_ms", "帧年龄 = 现在 - 采集时刻，看卡顿"),
     ("tx_sent", "/sentry/tx_sent", "本帧是否真的发了串口"),
     ("tx_mode", "/sentry/tx_mode", "真正下发的 mode（0/1/2）"),
+    # ---- 导航帧（13 B 'S','N'）的记账，值来自 C++，是"真的写进串口"的那一份
+    ("nav_sent", "/sentry/nav_sent", "本帧是否发了导航帧"),
+    ("nav_mode", "/sentry/nav_mode", "导航帧 mode（0 停 / 1 走 / 2 急停）"),
+    ("nav_vx", "/sentry/nav_vx", "实际下发的 vx m/s"),
+    ("nav_wz", "/sentry/nav_wz", "实际下发的 wz rad/s"),
+    ("nav_age_ms", "/sentry/nav_age_ms", "指令年龄 ms（-1=从未收到）"),
+    ("nav_tx_seq", "/sentry/nav_tx_seq", "导航帧累计包数"),
+    ("nav_packets", "/sentry/nav_packets", "UDP 收到的指令条数"),
+    # ---- 收到的原始指令（未限幅、未做超时判定）。
+    # nav_* 是"发出去的值"，nav_rx_* 是"收到的值"：没有串口时前者恒 0 而后者有数，
+    # 排查"到底是谁没干活"就看这一对，别只看 nav_mode。
+    ("nav_rx_mode", "/sentry/nav_rx_mode", "收到的 mode（-1=没收到过）"),
+    ("nav_rx_vx", "/sentry/nav_rx_vx", "收到的 vx m/s（未限幅）"),
+    ("nav_rx_wz", "/sentry/nav_rx_wz", "收到的 wz rad/s（未限幅）"),
 ]
 
 
@@ -772,6 +786,16 @@ def main():
     ap.add_argument("--clearance", type=float, default=0.28, help="A* 净空半径（米）")
     ap.add_argument("--goal-port", type=int, default=9876, help="UDP 目标点端口（0=关闭）")
     ap.add_argument("--goal-host", default="127.0.0.1")
+    # ---- 导航下发：速度指令发给 C++（UDP），由 C++ 转成 13 B 'S','N' 帧
+    ap.add_argument("--nav-port", type=int, default=9877, help="导航速度指令 UDP 端口（0=关闭）")
+    ap.add_argument("--nav-send", dest="nav_send", action="store_true", default=True,
+                    help="把 A* 的 vx/w 下发给底盘（默认开）")
+    ap.add_argument("--no-nav-send", dest="nav_send", action="store_false",
+                    help="只显示建议速度，不下发（调试/安全演练用）")
+    ap.add_argument("--nav-rate", type=float, default=20.0, help="导航指令下发频率 Hz")
+    ap.add_argument("--nav-max-vx", type=float, default=0.8, help="前进速度上限 m/s")
+    ap.add_argument("--nav-max-wz", type=float, default=1.5, help="转向角速度上限 rad/s")
+    ap.add_argument("--nav-arrive", type=float, default=0.35, help="离目标这么近就停车 m")
     ap.add_argument("--cloud-fps", type=float, default=6.0, help="点云发布上限频率")
     ap.add_argument("--cloud-max", type=int, default=8000, help="单帧点云最多发多少点（等间隔抽稀）")
     ap.add_argument("--map-fps", type=float, default=2.0, help="占据栅格图刷新频率")

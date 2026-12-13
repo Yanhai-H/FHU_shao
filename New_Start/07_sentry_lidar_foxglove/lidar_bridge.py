@@ -160,6 +160,13 @@ class LidarPublisher:
         self.hz_hist = []
         self.state = "等待雷达"
         self.generation = 0
+        # ---- 导航下发（13 B 'S','N' 帧的唯一入口：C++ 才持有串口）
+        self.nav_out_seq = 0
+        self.nav_out_hz = 0.0
+        self.nav_out_mode = 0
+        self.nav_out_why = "未启动"
+        self.nav_out_vx = 0.0
+        self.nav_out_wz = 0.0
 
     # ---------------------------------------------------------------- 生命周期
     def start(self):
@@ -172,6 +179,15 @@ class LidarPublisher:
                   % (self.o.z_min, self.o.z_max, self.o.clearance), flush=True)
         threading.Thread(target=self._loop, name="lidar-pub", daemon=True).start()
         threading.Thread(target=self._goal_udp, name="goal-udp", daemon=True).start()
+        if self.o.nav_port and self.o.nav_send:
+            threading.Thread(target=self._nav_out, name="nav-out", daemon=True).start()
+            print("[nav] 速度指令 → UDP 127.0.0.1:%d，%.0f Hz（上限 vx %.2f m/s，wz %.2f rad/s）"
+                  % (self.o.nav_port, self.o.nav_rate, self.o.nav_max_vx,
+                     self.o.nav_max_wz), flush=True)
+        else:
+            self.nav_out_why = ("已关闭（--no-nav-send）" if not self.o.nav_send
+                                else "已关闭（--nav-port 0）")
+            print("[nav] 不下发速度指令：%s" % self.nav_out_why, flush=True)
         return self
 
     def shutdown(self):
@@ -202,6 +218,58 @@ class LidarPublisher:
         self.nav.set_goal((gx, gy))
         print("[nav] 目标设为 (%.2f, %.2f)" % (gx, gy), flush=True)
         return True
+
+    # ---------------------------------------------------------------- 导航下发
+    def _nav_command(self):
+        """算出这一拍要下发的 (mode, vx, wz, 说明)。
+
+        安全优先：
+          * 没目标 / 没雷达 / 已到达 → mode=0（停车），不靠"上次的速度"继续走；
+          * 有目标才 mode=1，并在视觉侧再限幅一次（电控那边还有自己的限幅）。
+        """
+        if self.receiver is None:
+            return 0, 0.0, 0.0, "无雷达"
+        if self.nav.goal is None:
+            return 0, 0.0, 0.0, "无目标"
+        if math.isfinite(self.nav.dist) and self.nav.dist <= self.o.nav_arrive:
+            return 0, 0.0, 0.0, "已到达 %.2fm" % self.nav.dist
+        # 有目标但还没规划出路径（没地图 / 目标在未知区 / 净空不足）：
+        # 这时 nav.vx/nav.w 还是上一拍的残留或 0，绝不能发 mode=1 让电控以为是"正在导航"。
+        if len(self.nav.path) < 2:
+            return 0, 0.0, 0.0, "无路径（%s）" % (self.nav.guide or "未规划")
+        vx = float(np.clip(self.nav.vx, -self.o.nav_max_vx, self.o.nav_max_vx))
+        wz = float(np.clip(self.nav.w, -self.o.nav_max_wz, self.o.nav_max_wz))
+        return 1, vx, wz, "导航"
+
+    def _nav_out(self):
+        """20 Hz 把最新指令发给 C++（C++ 是串口唯一持有者，由它转成 'S','N' 帧）。
+
+        超时兜底在 C++ 侧（nav_timeout_ms，默认 500 ms）：本进程挂掉/卡住时，
+        C++ 会自己发停车帧，不需要这边保活心跳。
+        """
+        port = int(self.o.nav_port)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        target = ("127.0.0.1", port)
+        period = 1.0 / max(1.0, float(self.o.nav_rate))
+        last = time.monotonic()
+        n = 0
+        while not self.stop.is_set():
+            mode, vx, wz, why = self._nav_command()
+            self.nav_out_seq += 1
+            self.nav_out_mode, self.nav_out_why = mode, why
+            self.nav_out_vx, self.nav_out_wz = (vx, wz) if mode else (0.0, 0.0)
+            pkt = {"mode": mode, "vx": round(self.nav_out_vx, 3),
+                   "wz": round(self.nav_out_wz, 3), "seq": self.nav_out_seq & 0xFFFF}
+            try:
+                sock.sendto(json.dumps(pkt).encode(), target)
+            except OSError as e:
+                self.nav_out_why = "发送失败 %s" % e
+            n += 1
+            now = time.monotonic()
+            if now - last >= 1.0:
+                self.nav_out_hz = n / (now - last)
+                last, n = now, 0
+            self.stop.wait(period)
 
     def _goal_udp(self):
         port = self.o.goal_port
@@ -376,6 +444,13 @@ class LidarPublisher:
             "vx": round(float(self.nav.vx), 3),
             "w": round(float(self.nav.w), 3),
             "guide": self.nav.guide,
+            # 实际往 C++ 发了什么（C++ 那边还会再限幅一次，最终值看 /sentry/nav_*）
+            "nav_tx_mode": self.nav_out_mode,
+            "nav_tx_vx": round(float(self.nav_out_vx), 3),
+            "nav_tx_wz": round(float(self.nav_out_wz), 3),
+            "nav_tx_hz": round(float(self.nav_out_hz), 1),
+            "nav_tx_seq": self.nav_out_seq,
+            "nav_why": self.nav_out_why,
         }, ts_ns=int(stamp) if stamp else time.time_ns())
 
 

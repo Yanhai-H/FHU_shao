@@ -4,8 +4,9 @@
 
 协议源头是 C++ 侧的两份结构体，别处改这里也要跟着改：
 
-  io/gimbal/gimbal.hpp   VisionToGimbal（29 字节，我方 → 电控）
+  io/gimbal/gimbal.hpp   VisionToGimbal（29 字节，我方 → 电控，云台）
   io/gimbal/gimbal.hpp   GimbalToVision（43 字节，电控 → 我方）
+  io/gimbal/gimbal.hpp   NavToChassis（13 字节，我方 → 底盘，导航速度）
   tools/crc.cpp          get_crc16 / check_crc16
 
 CRC = CRC-16/MCRF4XX：反射多项式 0x8408、初值 0xFFFF、无终异或、低位在前存放（小端）。
@@ -24,11 +25,15 @@ import time
 
 DOWN_FMT = "<2sB6fH"   # head[2] mode yaw yaw_vel yaw_acc pitch pitch_vel pitch_acc crc
 UP_FMT = "<2sB9fHH"    # head[2] mode q[4] yaw yaw_vel pitch pitch_vel bullet_speed count crc
+NAV_FMT = "<2sB2fH"    # head[2] mode vx wz crc  ← 独立的导航帧，帧头 'S','N'
 DOWN_LEN = struct.calcsize(DOWN_FMT)   # 29
 UP_LEN = struct.calcsize(UP_FMT)       # 43
+NAV_LEN = struct.calcsize(NAV_FMT)     # 13
 HEAD = b"SP"
+NAV_HEAD = b"SN"
 
 MODES = {0: "IDLE 空闲", 1: "AUTO_AIM 自瞄", 2: "SMALL_BUFF 小符", 3: "BIG_BUFF 大符"}
+NAV_MODES = {0: "停车", 1: "正常", 2: "急停"}
 
 
 # --------------------------------------------------------------------- CRC
@@ -99,6 +104,24 @@ def decode_gimbal(buf):
             "yaw_deg": yaw * 57.29578, "pitch_deg": pitch * 57.29578}
 
 
+# --------------------------------------------------------------------- 导航（我方 → 底盘，13B）
+def encode_nav(mode, vx, wz):
+    """mode: 0 停车 / 1 按 vx/wz 走 / 2 急停。vx m/s，wz rad/s。"""
+    body = struct.pack("<2sB2f", NAV_HEAD, mode & 0xFF, vx, wz)
+    return body + struct.pack("<H", crc16(body))
+
+
+def decode_nav(buf):
+    """buf 恰好 13 字节；CRC 不对返回 None。"""
+    if len(buf) != NAV_LEN or buf[:2] != NAV_HEAD:
+        return None
+    crc = struct.unpack_from("<H", buf, NAV_LEN - 2)[0]
+    if crc16(buf[:NAV_LEN - 2]) != crc:
+        return None
+    _, mode, vx, wz = struct.unpack(NAV_FMT[:-1], buf[:NAV_LEN - 2])
+    return {"mode": mode, "mode_str": NAV_MODES.get(mode, "?"), "vx": vx, "wz": wz}
+
+
 # --------------------------------------------------------------------- 自同步解析
 class Parser:
     """字节流 → 帧。丢半包会永久错位，所以 CRC 失败只滑 1 字节重找帧头。"""
@@ -154,6 +177,20 @@ def selftest():
     raw = bytearray(u)
     raw[5] ^= 0xFF
     chk(Parser().feed(bytes(raw)) == [], "CRC 坏帧被丢弃（不吐脏数据）")
+
+    print("导航帧（13 B，'S','N'）")
+    n = encode_nav(1, 0.45, -0.20)
+    chk(len(n) == 13, "导航帧 %d 字节" % len(n))
+    chk(n[:2] == b"SN" and n[2] == 1, "帧头 SN、mode=1")
+    chk(abs(struct.unpack_from("<f", n, 3)[0] - 0.45) < 1e-6, "vx 偏移 3 字节")
+    chk(abs(struct.unpack_from("<f", n, 7)[0] + 0.20) < 1e-6, "wz 偏移 7 字节")
+    chk(struct.unpack_from("<H", n, 11)[0] == crc16(n[:11]), "CRC 落在 11..12")
+    d = decode_nav(n)
+    chk(d is not None and d["mode"] == 1 and abs(d["vx"] - 0.45) < 1e-6, "导航帧往返一致")
+    bad = bytearray(n)
+    bad[2] ^= 0xFF
+    chk(decode_nav(bytes(bad)) is None, "导航帧 CRC 坏帧被拒")
+    chk(decode_nav(encode_nav(0, 0.0, 0.0))["mode_str"] == "停车", "mode=0 就是停车")
     return 1 if fails else 0
 
 

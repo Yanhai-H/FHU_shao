@@ -1,6 +1,6 @@
 # 由 gen_config.py 生成，请勿手改（改 configs/ 下的源文件）
 # 源文件: /home/feihu/sp_vision_25/configs/sentry.yaml
-# 生成时间: 2026-12-13 22:00:33
+# 生成时间: 2026-12-13 22:47:01
 # 变更: com_port=/dev/gimbal，device=GPU→CPU
 
 enemy_color: blue

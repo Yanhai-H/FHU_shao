@@ -30,6 +30,9 @@ New_Start/07_sentry_lidar_foxglove/start.sh --no-lidar # 等价功能6，只跑�
 | `--z-min -0.25` `--z-max 0.65` | 参与建图的高度带（雷达系，米）：排除地面与天花板 |
 | `--clearance 0.28` | A\* 净空半径（米），走廊窄就调小 |
 | `--goal-port 9876` | 目标点 UDP 端口（0 = 关闭） |
+| `--nav-max-vx 0.8` | 底盘前进速度上限（m/s），视觉侧先限幅一次 |
+| `--nav-max-wz 1.5` | 底盘转向角速度上限（rad/s） |
+| `--no-nav-send` | 只算/显示速度，**不下发底盘**（安全演练用） |
 
 雷达网络（一次性）：给雷达供电 → 网线连电脑 → 有线网卡设到雷达同网段
 （雷达默认 192.168.1.1 段，本机可取 192.168.1.50/24）→ 关掉 Livox Viewer
@@ -52,8 +55,27 @@ echo '{"clear":true}'     | nc -u -w0 127.0.0.1 9876
 规划成功后 `/nav/scene` 里出现橙色路径，`/map/image` 上也会画出来，
 `/nav/status` 的 `guide` 字段给出"左转 23° · 剩余 3.2 m"这样的文字。
 
-> 导航只**建议**速度（`/nav/vx`、`/nav/w`），不驱动底盘 —— 现有串口协议里没有速度字段，
-> 详见 [通信协议.md](通信协议.md) 第 7 节。
+### 2.1 速度怎么真正送到下位机
+
+```
+slam2d.Navigator（A* + 路径跟踪）
+  → lidar_bridge 的 nav-out 线程：20 Hz，vx/wz 先限幅
+  → UDP 9877 {"mode":1,"vx":0.35,"wz":-0.2}
+  → sentry_noros 的 NavLink（串口唯一持有者）
+  → 串口写 13 B 'S','N' 帧：head + mode + vx + wz + CRC
+```
+
+- **云台 29 B 帧一个字节都没改**，导航走帧头 `'S','N'` 的独立帧（详见 [通信协议.md](通信协议.md) §7）。
+- 安全兜底：指令超过 **500 ms** 没更新、或没目标、或已到达（≤0.35 m）、
+  **或刚设目标但还没规划出路径**、或串口没数据时，一律发 `mode=0` 停车；
+  `serial_live` 为假时一帧都不发。
+- 关掉：`start.sh --no-nav-send`（两侧都关，只显示建议速度）。
+
+排查时看 **`Plot!nav` 的三对曲线**（建议 / 下发 / 收到）和 `[run]` 里的
+`rx=m1 0.38/0.48 21ms`：`nav_mode` 恒 0 不代表没收到指令，没串口时它本来就不更新，
+要对比 `nav_rx_mode`。两者语义见 [通信协议.md](通信协议.md) §7.5。
+
+两路曲线并排看是否贴合：`/nav/vx`（建议）vs `/sentry/nav_vx`（真写进串口的）。
 
 ---
 
@@ -65,6 +87,7 @@ Livox Mid-360S ──UDP 56301──> livox_mid360.Receiver（发现/配置/收�
         └─ slam2d.Navigator（A* + 路径跟踪，三重门槛节流重规划）
             └─ lidar_bridge.LidarPublisher ──┐
 sentry_noros ──UDP 9870/9874/9875──> bridge（功能6 原逻辑）──┤
+lidar_bridge ──UDP 9877 vx/wz──> sentry_noros.NavLink ──串口 13 B 'S','N'──> 底盘
                                                           ├─> Foxglove WebSocket :8765
                                          lidar_bridge ────┘
 ```
@@ -126,6 +149,15 @@ sentry_noros ──UDP 9870/9874/9875──> bridge（功能6 原逻辑）──
 ---
 
 ## 7. 验证（不需要雷达/相机）
+
+### 7.0 单文件字节调试台
+
+打开 `debug_console.html`（Chrome/Edge）就能：
+
+- 「云台 29 B / 上报 43 B / **导航 13 B**」三种模板，逐字节改，**「+ 追加」在 CRC 之前加任意字节**；
+- Web Serial 直连 `/dev/gimbal`（先停 C++），周期下发、自动解 43 B 上行帧、CRC 实时校验；
+- 连 `ws://127.0.0.1:8765` 看 07 的 WS 二进制帧，把「订阅 id / 时间戳 / payload」按字节画出来。
+
 
 ```bash
 cd New_Start/07_sentry_lidar_foxglove

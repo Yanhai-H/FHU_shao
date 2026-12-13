@@ -311,6 +311,15 @@ def build_panels():
             line("/nav/path_m.data", "路径长度 (m)", "#ffa94d"),
             line("/nav/vx.data", "建议 vx (m/s)", "#4dabf7"),
             line("/nav/w.data", "建议 w (rad/s)", "#9775fa"),
+            # 下面四条是 C++ 报的真实值，分两对：
+            #   下发 vx/wz = 真的写进串口那一帧（13 B 'S','N'）；
+            #   收到 vx/wz = 从 UDP 收到的原始指令（未限幅）。
+            # 曲线贴合 = 链路正常；建议 0.5 而下发 0 = 被限幅或超时停车；
+            # 收到有值而下发恒 0 = 没有串口（或 nav_enable=false），一眼分清。
+            line("/sentry/nav_vx.data", "下发 vx (m/s)", "#69db7c"),
+            line("/sentry/nav_wz.data", "下发 wz (rad/s)", "#f06595"),
+            line("/sentry/nav_rx_vx.data", "收到 vx (m/s)", "#a9e34b"),
+            line("/sentry/nav_rx_wz.data", "收到 wz (rad/s)", "#ffa8a8"),
         ], "m / m·s⁻¹ / rad·s⁻¹", 20),
         # ---- 视觉：跟随误差（和功能6 同一条链路的真实值）
         "Plot!sentry": plot([

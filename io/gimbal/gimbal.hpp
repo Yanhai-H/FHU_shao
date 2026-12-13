@@ -45,6 +45,26 @@ struct __attribute__((packed)) VisionToGimbal
 
 static_assert(sizeof(VisionToGimbal) <= 64);
 
+/// 独立的导航帧（我方 → 底盘），**不替代也不修改** 上面的 29 字节云台帧。
+///
+/// 为什么另起一帧而不是往 VisionToGimbal 尾部加字段：
+///   电控是按"固定 29 字节"切帧的，长度一变它整条链接就错位。
+/// 为什么只有 13 字节：
+///   底盘只需要"走多快 + 转多快 + 停不停"，序号/时间戳对电控无用（它永远按最新帧走）。
+///
+/// 帧头故意用 'S','N'（Nav），和云台帧的 'S','P' 区分开，
+/// 接收端可以只凭前两字节分流，不必先知道长度。
+struct __attribute__((packed)) NavToChassis
+{
+  uint8_t head[2] = {'S', 'N'};
+  uint8_t mode;  // 0: 停车（默认安全态）, 1: 按 vx/wz 走, 2: 急停
+  float vx;      // 前进速度，m/s（正=前进）
+  float wz;      // 转向角速度，rad/s（正=左转，右手系绕 z）
+  uint16_t crc16;
+};
+
+static_assert(sizeof(NavToChassis) == 13, "NavToChassis 必须是 13 字节（协议固定）");
+
 enum class GimbalMode
 {
   IDLE,        // 空闲
@@ -86,6 +106,11 @@ public:
 
   void send(io::VisionToGimbal VisionToGimbal);
 
+  /// 发一帧导航速度（13 字节，帧头 'S','N'）。
+  /// 与 send() 共用同一个串口句柄，都在主循环里同步调用，所以不会交错。
+  /// mode=0 表示停车（电控应忽略 vx/wz 并刹停）。
+  void send_nav(uint8_t mode, float vx, float wz);
+
 private:
   serial::Serial serial_;
 
@@ -95,6 +120,7 @@ private:
 
   GimbalToVision rx_data_;
   VisionToGimbal tx_data_;
+  NavToChassis tx_nav_data_;   // 独立缓冲：导航帧与云台帧各自算 CRC，互不影响
 
   GimbalMode mode_ = GimbalMode::IDLE;
   GimbalState state_;
