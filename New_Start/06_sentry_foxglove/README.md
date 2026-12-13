@@ -13,7 +13,7 @@ New_Start/06_sentry_foxglove/
 ├── ws_grab.py            WS 抓帧落盘 / `--check` 校验通道描述
 ├── gen_config.py         生成运行配置（补缺键、GPU→CPU）
 ├── cfg_diff.py           对比各配置的内参/外参，判断能不能直接切
-├── make_layout.py        生成 layout.json（12 面板）
+├── make_layout.py        生成 layout.json（14 面板：2 图像 + 3D + 5 曲线 + 5 灯 + RawMessages）
 └── layout.json           导入 Foxglove 用的布局
 ```
 
@@ -63,6 +63,13 @@ cd /home/feihu/sp_vision_25
 
 启动后屏幕上会依次打印：相机状态 → 串口状态 → 模型依赖 → 端口占用 → 配置摘要 → 可视化就绪 → 哨兵运行日志。**Ctrl+C 一次干净收尾**（可视化服务与 Foxglove 一起关掉，不留残进程）。
 
+
+
+
+
+
+
+
 ### 换配置（`-c`）
 
 ```bash
@@ -70,7 +77,7 @@ cd /home/feihu/sp_vision_25
 ./New_Start/06_sentry_foxglove/start.sh -c standard3   # 扩展名可省
 ./New_Start/06_sentry_foxglove/start.sh -c /path/to/my.yaml
 ./New_Start/06_sentry_foxglove/start.sh -c standard3 --com-port /dev/ttyACM0 --device GPU
-```
+
 
 生成的运行配置按配置名区分（`_run/demo.run.yaml`、`_run/standard3.run.yaml`），不会互相覆盖，
 `--check` 和正式启动用的是同一套解析规则，所以"自检通过"就等于"这条命令能跑"。
@@ -214,18 +221,45 @@ Image 面板的 `imageMode.imageTopic` 是空的，面板一片空白且**不报
 
 ---
 
-## 二、12 个面板分别看什么
+## 二、14 个面板分别看什么
 
-| 面板 | 内容 |
-|---|---|
-| **Image: /camera/raw** | 相机原始画面（**左侧上半，占 50%**），不含任何绘制，用来对照原始观感 |
-| **Image: /camera/annotated** | 标注图（**左侧下半，占 50%**）：装甲板四点闭合轮廓、YOLO bbox、中心十字、`#编号 名称 尺寸 置信度`、EKF 预测的全部装甲板重投影（橙色）、`TRACK id=..` 距离、顶部状态条；无目标时中央显示 `NO ARMOR` |
-| **3D: /scene** | 装甲板长方体（带真实姿态角）、目标中心、瞄准点、弹道线、云台三轴、地面网格、相机视锥 |
-| **Plot: 误差** | `err_yaw / err_pitch`（指令 − 当前姿态）、`cmd_yaw / gimbal_yaw` |
-| **Plot: 距离** | `dist`（相机到最近装甲板中心的三维距离，米）、`bullet_speed` |
-| **Plot: 性能** | `fps / yolo_ms / loop_ms`，卡顿一眼看出来 |
-| **Indicator ×5** | 模式（IDLE/AUTO_AIM）、相机、串口、锁定、开火 |
-| **RawMessages** | `/sentry/raw` 全量 44 字段原始 JSON |
+画面分三层：**上层**左图像（原图/标注各半）右 3D；**中层** 2×2 曲线；**最底部**一条 8% 高的横排状态灯。
+
+| 面板 | 位置 | 内容 |
+|---|---|---|
+| **Image: /camera/raw** | 左上 | 相机原始画面，不含任何绘制，用来对照原始观感 |
+| **Image: /camera/annotated** | 左下 | 标注图：装甲板四点闭合轮廓、YOLO bbox、中心十字、`#编号 名称 尺寸 置信度`、EKF 预测的全部装甲板重投影（橙色）、`TRACK id=..` 距离、顶部状态条；无目标时中央显示 `NO ARMOR` |
+| **3D: /scene** | 右上 40% | 装甲板长方体（带真实姿态角）、目标中心、瞄准点、弹道线、云台三轴、地面网格、相机视锥 |
+| **Plot: 误差** | 中左上 | `err_yaw / err_pitch`（指令 − 当前姿态）、`cmd_yaw / gimbal_yaw`，20 秒窗口 |
+| **Plot: 距离** | 中左下 | `dist`（相机到最近装甲板中心的三维距离，米）、`bullet_speed`，20 秒窗口 |
+| **Plot: 性能** | 中右上 | `fps / yolo_ms / loop_ms / tx_age_ms`，12 秒窗口，卡顿一眼看出来 |
+| **Plot: 时间/下发** | 中右下 | `frame_id`、`tx_seq`、`rx_hz`，12 秒窗口（见下节） |
+| **Plot: raw 字段** | 中右下 | 直接画 `/sentry/raw.*` 的四个字段：`frame_id / armor_count / aim_valid / target_lock` |
+| **Indicator ×5** | 最底一行 | 模式（IDLE/AUTO_AIM）、相机、串口、锁定、开火 |
+| **RawMessages** | 最底右端 | `/sentry/raw` 全量 52 字段原始 JSON |
+
+### 曲线"看着不动"怎么办
+
+先分清是**数据没变**还是**配置没让它变**，两个原因很像。
+
+**数据本身不变（最常见）。** 没有相机时 `fps` 恒 15、`target_*` 恒 0、`serial=SIM` 时 `tx_seq` 恒 0，几条线自然是平的。唯一有小抖动的是 `yolo_ms`（6.3~7.2ms），0.9ms 的波动在 30 秒窗口里被压成直线，看着就像死了。
+
+为此加了三样东西：
+
+1. **`Plot: 时间/下发` 里的 `frame_id`** —— 它只在出图时自增（`img_fps≈15Hz`），是一条阶梯上升线。**这条线在爬，就说明整条链路在动**；它平了，说明相机或出图停了，此时别去看 `tx_seq`（那会误判成"下发有问题"）。
+2. **滑动窗口从 30 秒压到 12 秒**。Foxglove 的 Plot 默认 `followingViewWidth=30`（源码里 `os = 30`），窗口越宽，同样的抖动画得越平。
+3. **`Plot: raw 字段`** 走的是 `/sentry/raw.<字段>` 这种 message path，证明整包 JSON 也在流动，而不是只有单字段通道活着。
+
+**配置问题。** `make_layout.py` 早期版本写了三个**废键**：`showXAxis`、`showYAxis`、`isSynced` 里的前两个 —— Foxglove 只认 `showXAxisLabels` / `showYAxisLabels`，写错的键被静默忽略（不报错、只是不生效）。现在四个 Plot 面板的键名是照着 `app.asar` 里的 Plot 面板源码逐字核对的：
+
+```python
+{"showXAxisLabels": True, "showYAxisLabels": True, "showLegend": True,
+ "xAxisVal": "timestamp", "isSynced": True,
+ "followingViewWidth": 12, "playbackBarPosition": "right",
+ "paths": [...], "legend": {"position": "floating"}}
+```
+
+曲线数组叫 **`paths`**（不是 `series`），每项 `{value, enabled, color, label, timestampMethod}`，`timestampMethod` 取 `receiveTime` / `publishTime` / `headerStamp`。
 
 ### 3D 里"相机随云台移动有变化"是怎么做到的
 
@@ -242,14 +276,15 @@ x  幅度=0.0476   y  幅度=0.1300   z  幅度=0.0454
 
 ---
 
-## 三、全部通道（26 路，实测 369 条/秒）
+## 三、全部通道（31 路，实测）
 
 | 话题 | 类型 | 说明 |
 |---|---|---|
-| `/sentry/raw` | json | 全量字段（44 个），排查问题的唯一真相源 |
+| `/sentry/raw` | json | 全量字段（**52 个**），排查问题的唯一真相源；Plot 可以按 `/sentry/raw.<字段>` 直接画其中任意数值字段 |
 | `/sentry/mode` | json | 0=IDLE，1=AUTO_AIM（`mode_override` 可强制） |
 | `/sentry/serial_ok` | json | 串口是否活着（3 秒内收到过帧） |
 | `/sentry/camera_ok` | json | 本帧是否来自真相机 |
+| `/sentry/frame_id` | json | **出图计数**，只在发图时自增（`img_fps≈15Hz`），阶梯线 = 时间在走 |
 | `/sentry/rx_hz` | json | 下位机来帧频率 |
 | `/sentry/fps` `/sentry/yolo_ms` `/sentry/loop_ms` | json | 性能 |
 | `/sentry/cmd_yaw_deg` `/sentry/cmd_pitch_deg` | json | 下发的绝对角（度） |

@@ -503,6 +503,9 @@ PLOT_TOPICS = [
     ("camera_ok", "/sentry/camera_ok", "相机是否出图"),
     ("rx_hz", "/sentry/rx_hz", "下行帧率"),
     ("fps", "/sentry/fps", "主循环帧率"),
+    # 只在出图时 ++（img_fps≈15Hz），阶梯上升。它走平 = 出图停了，
+    # 这时候 tx_seq 平就不是下发的问题，别去看错地方。
+    ("frame_id", "/sentry/frame_id", "出图计数，看时间有没有在走"),
     ("yolo_ms", "/sentry/yolo_ms", "YOLO 推理耗时"),
     ("loop_ms", "/sentry/loop_ms", "单帧总耗时"),
     ("cmd_yaw_deg", "/sentry/cmd_yaw_deg", "指令 yaw"),

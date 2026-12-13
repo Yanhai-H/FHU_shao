@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>功能7 调试台 · 字节级</title>
+<style>
+  :root{
+    --bg:#0f1214; --card:#161b1e; --line:#252d32; --txt:#e6edf3; --dim:#8b979f;
+    --blue:#4dabf7; --green:#37b24d; --orange:#ffa94d; --red:#e03131; --purple:#9775fa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:13px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  code,.mono,input.hex,textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  header{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);
+         position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap}
+  header h1{font-size:14px;margin:0;font-weight:600;letter-spacing:.3px}
+  header .sub{color:var(--dim);font-size:12px}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:99px;
+        border:1px solid var(--line);font-size:12px;color:var(--dim)}
+  .pill b{font-weight:600}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+  .pill.ok .dot{background:var(--green)} .pill.ok b{color:var(--green)}
+  .pill.warn .dot{background:var(--orange)} .pill.warn b{color:var(--orange)}
+  .pill.err .dot{background:var(--red)} .pill.err b{color:var(--red)}
+  main{display:grid;grid-template-columns:320px minmax(520px,1fr) 330px;gap:12px;padding:12px}
+  @media(max-width:1360px){ main{grid-template-columns:1fr} }
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+  .card h2{font-size:12px;margin:0 0 10px;color:var(--dim);font-weight:600;letter-spacing:.6px;text-transform:uppercase}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  button{background:#1e262b;color:var(--txt);border:1px solid var(--line);border-radius:6px;
+         padding:5px 10px;font-size:12px;cursor:pointer}
+  button:hover{border-color:#3a464d;background:#232c32}
+  button.primary{border-color:#2b6cb0;background:#1b3a55;color:#cfe8ff}
+  button.danger{border-color:#8a2c2c;background:#3a1c1c;color:#ffc9c9}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input[type=text],input[type=number],select,textarea{
+    background:#0e1215;color:var(--txt);border:1px solid var(--line);border-radius:6px;
+    padding:4px 6px;font-size:12px}
+  input[type=number]{width:88px}
+  label.chk{display:inline-flex;align-items:center;gap:6px;color:var(--dim);font-size:12px}
+  table{border-collapse:collapse;width:100%}
+  .grid{table-layout:fixed}
+  .grid th{font-size:10px;color:var(--dim);font-weight:500;padding:2px 0;text-align:center}
+  .grid td{text-align:center;padding:1px}
+  .grid td.off{color:#5c6a72;font-size:10px;width:34px;text-align:right;padding-right:6px}
+  .grid td.ascii{color:#5f6d75;font-size:11px;text-align:left;padding-left:6px;white-space:pre}
+  .cell input{width:100%;text-align:center;background:transparent;border:1px solid transparent;
+              border-radius:3px;color:var(--txt);font-size:12px;padding:2px 0}
+  .cell input:hover{border-color:#2f3a41}
+  .cell input:focus{outline:none;border-color:var(--blue);background:#0d1a24}
+  .cell.head input{color:var(--blue)}
+  .cell.mode input{color:var(--purple)}
+  .cell.crc input{color:var(--orange)}
+  .cell.sel input{background:#12314a;border-color:var(--blue)}
+  .fields td{padding:3px 4px;font-size:12px;border-bottom:1px solid #1c2327}
+  .fields td.n{color:var(--dim);width:96px}
+  .fields td.u{color:#5c6a72;width:74px;font-size:11px;text-align:right}
+  .fields input{width:100%}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.55}
+  .log{height:190px;overflow:auto;background:#0b0e10;border:1px solid var(--line);border-radius:8px;
+       padding:8px;white-space:pre-wrap;word-break:break-all}
+  .log .t{color:#4e5b63}
+  .log .tx{color:#8ce99a}
+  .log .rx{color:#a5d8ff}
+  .log .bad{color:#ffa8a8}
+  .log .nav{color:#d0bfff}
+  .warnbox{border:1px solid #7a4a00;background:#2a1d06;color:#ffd8a8;border-radius:8px;padding:8px 10px;
+           font-size:12px;margin-bottom:8px}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:12px}
+  .kv div:nth-child(odd){color:var(--dim)}
+  .hint{color:#6b777e;font-size:11.5px;margin-top:6px;line-height:1.5}
+  #wsTableWrap{max-height:260px;overflow:auto}
+  #wsTable td,#wsTable th{font-size:11.5px;padding:3px 6px;border-bottom:1px solid #1c2327;text-align:left}
+  #wsTable td.num{text-align:right;color:var(--dim)}
+  #wsTable td.hx{color:#5c6a72;font-size:10.5px}
+  .tag{display:inline-block;padding:0 5px;border-radius:4px;font-size:10.5px;border:1px solid var(--line);color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>功能7 调试台 · 字节级</h1>
+  <span class="sub">29 B 下行 / 43 B 上行 · CRC-16/MCRF4XX · 可加字节</span>
+  <span style="flex:1"></span>
+  <span class="pill" id="pillSerial"><span class="dot"></span>串口 <b>未连接</b></span>
+  <span class="pill" id="pillCrc"><span class="dot"></span>CRC <b>—</b></span>
+  <span class="pill" id="pillWs"><span class="dot"></span>WS <b>未连接</b></span>
+  <span class="pill" id="pillLen"><span class="dot"></span>长度 <b>29 B</b></span>
+</header>
+
+<main>
+  <!-- ============================ 左：连接 ============================ -->
+  <section class="card">
+    <h2>① 串口（Web Serial）</h2>
+    <div id="serialWarn"></div>
+    <div class="row">
+      <select id="baud" title="波特率">
+        <option value="115200" selected>115200</option>
+        <option value="921600">921600</option>
+        <option value="460800">460800</option>
+        <option value="230400">230400</option>
+        <option value="57600">57600</option>
+      </select>
+      <button class="primary" id="btnSerial">连接</button>
+    </div>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="autoCrc" checked>自动重算 CRC（末尾 2 B）</label>
+    </div>
+    <div class="row">
+      <input type="number" id="period" value="50" min="1" step="1" title="周期发送间隔">
+      <span class="sub" style="color:var(--dim)">ms 周期</span>
+      <button id="btnSendOnce">发一次</button>
+      <button id="btnSendLoop">持续发送</button>
+    </div>
+    <div class="hint">
+      Web Serial 只能在 <b>Chrome / Edge 89+</b>，且页面须在 <code>https</code>、<code>localhost</code>
+      或 <code>file://</code> 下打开。串口是独占的：<b>先停掉 sentry_noros</b> 再连，否则打不开。
+    </div>
+    <h2 style="margin-top:14px">最近上行帧</h2>
+    <div class="kv" id="lastUp"><div>—</div><div>还没有收到 43 B 帧</div></div>
+  </section>
+
+  <!-- ============================ 中：字节编辑器 ============================ -->
+  <section class="card">
+    <h2>② 字节编辑器（加字节 / 改值）</h2>
+    <div class="row">
+      <button id="tplDown">下行 29 B 模板</button>
+      <button id="tplUp">上行 43 B 模板</button>
+      <button id="btnCrc">重算 CRC</button>
+      <button class="danger" id="btnClear">清空</button>
+    </div>
+    <div class="row">
+      <input type="text" id="addHex" class="hex" placeholder="要加的字节，如 01 02 A5" style="flex:1;min-width:160px">
+      <button id="btnAppend" title="加在 CRC 之前（保持 CRC 在末尾）">+ 追加</button>
+      <button id="btnInsert" title="插到当前选中字节之后">插入</button>
+      <button id="btnDel" title="删掉选中字节">删除选中</button>
+    </div>
+    <div class="row">
+      <input type="text" id="pasteHex" class="hex" placeholder="整帧粘贴：SP 01 00 00 ... 或 53 50 01 ..." style="flex:1;min-width:200px">
+      <button id="btnPaste">载入整帧</button>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="grid" id="grid"></table>
+    </div>
+    <div class="hint">
+      「加字节」加在 <b>CRC 之前</b>，CRC 永远占最后 2 B —— 这样 29 B 的帧加 4 B 之后，
+      解码面板会自动多出一个 float 槽位（<code>自定义 1</code>），可以直接当试验扩展帧用。
+      选中某个字节后「插入」就往它后面塞。
+    </div>
+  </section>
+
+  <!-- ============================ 右：字段解码 ============================ -->
+  <section class="card">
+    <h2>③ 字段解码（可直接改）</h2>
+    <table class="fields" id="fields"></table>
+    <div class="hint" id="structHint"></div>
+  </section>
+
+  <!-- ============================ 下：WS 嗅探 + 日志 ============================ -->
+  <section class="card" style="grid-column:1/-1">
+    <h2>④ 07 可视化服务的 WS 二进制帧（看字节）</h2>
+    <div class="row">
+      <input type="text" id="wsUrl" class="mono" value="ws://127.0.0.1:8765" style="width:260px">
+      <button class="primary" id="btnWs">连接</button>
+      <button id="btnWsAll" disabled>订阅全部通道</button>
+      <label class="chk"><input type="checkbox" id="wsPause">暂停刷新表格</label>
+      <span class="sub" id="wsInfo" style="color:var(--dim)">未连接</span>
+    </div>
+    <div id="wsTableWrap">
+      <table id="wsTable">
+        <thead><tr><th>topic</th><th>sub</th><th class="num">条数</th><th class="num">Hz</th>
+                   <th class="num">payload</th><th>字节（前 16 + 时间戳）</th><th>JSON</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="hint">
+      Foxglove 的二进制帧格式：<code>01 | 订阅id(u32 LE) | 时间戳(u64 LE) | JSON payload</code>。
+      这里把「订阅 id」和「时间戳」也按字节画出来 —— 排查「收不到消息」时先看这两处：
+      订阅用的是 <b>channelId</b>，收到的第 2~5 字节却是 <b>订阅 id</b>，两者不是一回事。
+    </div>
+    <h2 style="margin-top:14px">日志</h2>
+    <div class="row">
+      <button id="btnLogClear">清空日志</button>
+      <label class="chk"><input type="checkbox" id="logAuto" checked>自动滚动</label>
+      <label class="chk"><input type="checkbox" id="logHexAll">显示原始字节（会很长）</label>
+    </div>
+    <div class="log mono" id="log"></div>
+  </section>
+</main>
+
+<script id="proto-core">
+/* ============================================================================
+ * 协议内核（纯函数，无 DOM 依赖，方便单独测试）
+ * 与 elec_protocol.py / io/gimbal/gimbal.hpp 逐字节一致：
+ *   CRC-16/MCRF4XX：反射多项式 0x8408、初值 0xFFFF、无终异或、小端存放
+ *   下行 29 B：head[2] 'S','P' | mode u8 | yaw yaw_vel yaw_acc pitch pitch_vel pitch_acc (6×f32) | crc u16
+ *   上行 43 B：head[2] | mode u8 | q[4] (w,x,y,z) | yaw yaw_vel pitch pitch_vel bullet_speed (5×f32)
+ *              | bullet_count u16 | crc u16
+ * ==========================================================================*/
+
+var DOWN_LEN = 29, UP_LEN = 43, HEAD = [0x53, 0x50];
+
+var CRC_TABLE = (function () {
+  var t = new Uint16Array(256), i, j, c;
+  for (i = 0; i < 256; i++) {
+    c = i;
+    for (j = 0; j < 8; j++) c = (c & 1) ? ((c >> 1) ^ 0x8408) : (c >> 1);
+    t[i] = c & 0xFFFF;
+  }
+  return t;
+})();
+
+function crc16(bytes, from, to) {
+  var crc = 0xFFFF;
+  from = from || 0;
+  to = (to === undefined) ? bytes.length : to;
+  for (var i = from; i < to; i++) crc = ((crc >> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 0xFF]) & 0xFFFF;
+  return crc;
+}
+
+function f32get(b, off) {
+  return new DataView(b.buffer, b.byteOffset, b.byteLength).getFloat32(off, true);
+}
+function f32set(b, off, v) {
+  new DataView(b.buffer, b.byteOffset, b.byteLength).setFloat32(off, v, true);
+}
+function u16get(b, off) {
+  return new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(off, true);
+}
+
+/* CRC 永远放在最后 2 字节；重算时覆盖 [0, len-2) */
+function fixCrc(b) {
+  if (b.length < 2) return b;
+  var c = crc16(b, 0, b.length - 2);
+  b[b.length - 2] = c & 0xFF;
+  b[b.length - 1] = (c >> 8) & 0xFF;
+  return b;
+}
+function crcOk(b) {
+  if (b.length < 3) return false;
+  return crc16(b, 0, b.length - 2) === u16get(b, b.length - 2);
+}
+
+function isHead(b) { return b.length >= 2 && b[0] === HEAD[0] && b[1] === HEAD[1]; }
+
+function makeDown(mode, yaw, yawVel, yawAcc, pitch, pitchVel, pitchAcc) {
+  var b = new Uint8Array(DOWN_LEN);
+  b[0] = HEAD[0]; b[1] = HEAD[1]; b[2] = mode & 0xFF;
+  f32set(b, 3, yaw); f32set(b, 7, yawVel); f32set(b, 11, yawAcc);
+  f32set(b, 15, pitch); f32set(b, 19, pitchVel); f32set(b, 23, pitchAcc);
+  return fixCrc(b);
+}
+
+function makeUp(mode, q, yaw, yawVel, pitch, pitchVel, speed, count) {
+  var b = new Uint8Array(UP_LEN);
+  b[0] = HEAD[0]; b[1] = HEAD[1]; b[2] = mode & 0xFF;
+  for (var i = 0; i < 4; i++) f32set(b, 3 + 4 * i, q[i]);
+  f32set(b, 19, yaw); f32set(b, 23, yawVel); f32set(b, 27, pitch);
+  f32set(b, 31, pitchVel); f32set(b, 35, speed);
+  new DataView(b.buffer).setUint16(39, count & 0xFFFF, true);
+  return fixCrc(b);
+}
+
+var MODE_UP = { 0: "IDLE 空闲", 1: "AUTO_AIM 自瞄", 2: "SMALL_BUFF 小符", 3: "BIG_BUFF 大符" };
+
+/* 把一帧解释成 [{off, name, val, unit, kind}]，用于右侧面板。
+ * 29 B → 标准下行 6 槽；43 B → 标准上行；其它长度 → 从偏移 3 起按 f32 铺，
+ * 剩余不足 4 B 的尾部单列（这就是"加字节"之后的样子）。 */
+function describe(b) {
+  var out = [], deg = 57.29577951308232, i, off, bodyEnd = b.length - 2;
+  if (isHead(b)) out.push({ off: 0, name: "head", val: "SP", unit: "", kind: "head" });
+  if (b.length > 2) out.push({ off: 2, name: "mode", val: b[2], unit: "", kind: "mode" });
+
+  if (b.length === DOWN_LEN) {
+    var nm = ["yaw", "yaw_vel", "yaw_acc", "pitch", "pitch_vel", "pitch_acc"];
+    for (i = 0; i < 6; i++) {
+      off = 3 + 4 * i;
+      out.push({ off: off, name: nm[i], val: f32get(b, off), unit: (i === 0 || i === 3) ? "deg" : "",
+                 kind: "f32", deg: (i === 0 || i === 3) });
+    }
+  } else if (b.length === UP_LEN) {
+    var upnm = ["q.w", "q.x", "q.y", "q.z", "yaw", "yaw_vel", "pitch", "pitch_vel", "bullet_speed"];
+    for (i = 0; i < 9; i++) {
+      off = 3 + 4 * i;
+      out.push({ off: off, name: upnm[i], val: f32get(b, off), unit: (upnm[i] === "yaw" || upnm[i] === "pitch") ? "deg" : "",
+                 kind: "f32", deg: (upnm[i] === "yaw" || upnm[i] === "pitch") });
+    }
+    out.push({ off: 39, name: "bullet_count", val: u16get(b, 39), unit: "", kind: "u16" });
+  } else {
+    var n = 0;
+    for (off = 3; off + 4 <= bodyEnd; off += 4) {
+      n++;
+      out.push({ off: off, name: "自定义 " + n, val: f32get(b, off), unit: "", kind: "f32", custom: true });
+    }
+    var tailStart = 3 + 4 * n, tail = bodyEnd - tailStart;
+    if (tail > 0) {
+      var hex = [];
+      for (i = tailStart; i < bodyEnd; i++) hex.push(hex2(b[i]));
+      out.push({ off: tailStart, name: "尾部字节", val: hex.join(" "), unit: "", kind: "raw" });
+    }
+  }
+  if (b.length >= 2) {
+    out.push({ off: b.length - 2, name: "crc16", val: hex2(b[b.length - 2]) + " " + hex2(b[b.length - 1]),
+               unit: crcOk(b) ? "OK" : "坏", kind: "crc" });
+  }
+  return out;
+}
+
+function hex2(v) { return (v & 0xFF).toString(16).toUpperCase().padStart(2, "0"); }
+function hexBytes(b) {
+  var s = [], i;
+  for (i = 0; i < b.length; i++) s.push(hex2(b[i]));
+  return s.join(" ");
+}
+
+/* 字节流 → 帧，自同步：CRC 失败只滑 1 字节重找 'S','P'（与 C++ 的 read_thread 同策略） */
+function Parser(len, decode) {
+  this.buf = [];
+  this.len = len;
+  this.decode = decode || null;
+  this.bad = 0;
+}
+Parser.prototype.feed = function (chunk) {
+  var out = [], i, frame, got;
+  for (i = 0; i < chunk.length; i++) this.buf.push(chunk[i]);
+  while (true) {
+    var head = -1;
+    for (i = 0; i + 1 < this.buf.length; i++) {
+      if (this.buf[i] === HEAD[0] && this.buf[i + 1] === HEAD[1]) { head = i; break; }
+    }
+    if (head < 0) { this.buf = (this.buf.length && this.buf[this.buf.length - 1] === HEAD[0]) ? [HEAD[0]] : []; break; }
+    if (head) { this.buf.splice(0, head); }
+    if (this.buf.length < this.len) break;
+    frame = new Uint8Array(this.buf.slice(0, this.len));
+    got = crcOk(frame);
+    if (!got) { this.bad++; this.buf.splice(0, 1); continue; }
+    out.push(this.decode ? this.decode(frame) : frame);
+    this.buf.splice(0, this.len);
+  }
+  if (this.buf.length > 8192) this.buf = this.buf.slice(-this.len);   // 防内存涨
+  return out;
+};
+
+function decodeUpFrame(b) {
+  var q = [f32get(b, 3), f32get(b, 7), f32get(b, 11), f32get(b, 15)];
+  return {
+    mode: b[2], mode_str: MODE_UP[b[2]] || "?",
+    q: q, q_norm: Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]),
+    yaw: f32get(b, 19), yaw_vel: f32get(b, 23),
+    pitch: f32get(b, 27), pitch_vel: f32get(b, 31),
+    bullet_speed: f32get(b, 35), bullet_count: u16get(b, 39)
+  };
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { CRC_TABLE: CRC_TABLE, crc16: crc16, fixCrc: fixCrc, crcOk: crcOk,
+                     makeDown: makeDown, makeUp: makeUp, describe: describe, hexBytes: hexBytes,
+                     Parser: Parser, decodeUpFrame: decodeUpFrame, DOWN_LEN: DOWN_LEN, UP_LEN: UP_LEN };
+}
+</script>
+
+<script>
+/* ============================================================================
+ * UI
+ * ==========================================================================*/
+if (typeof module !== "undefined") { /* node 测试时只取上一个 script */ }
+
+var state = { bytes: makeDown(1, 0, 0, 0, -0.2, 0, 0), sel: -1, serial: null, reader: null,
+              loopTimer: 0, ws: null, subs: {}, rows: {}, counts: {}, hz: {}, wsT0: 0,
+              paused: false, logMax: 400 };
+
+function $(id) { return document.getElementById(id); }
+function pad(v, n) { var s = String(v); while (s.length < n) s = " " + s; return s; }
+
+function logLine(cls, text) {
+  var box = $("log"), t = new Date();
+  var stamp = String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0")
+            + ":" + String(t.getSeconds()).padStart(2, "0") + "." + String(t.getMilliseconds()).padStart(3, "0");
+  var div = document.createElement("div");
+  div.className = cls;
+  div.innerHTML = '<span class="t">' + stamp + '</span> ' + text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  box.appendChild(div);
+  while (box.childNodes.length > state.logMax) box.removeChild(box.firstChild);
+  if ($("logAuto").checked) box.scrollTop = box.scrollHeight;
+}
+
+function setPill(id, cls, text) {
+  var el = $(id);
+  el.className = "pill" + (cls ? " " + cls : "");
+  el.innerHTML = '<span class="dot"></span>' + text;
+}
+
+/* ---------------------------------------------------------------- 字节编辑器 */
+function touch(recrc) {
+  if (recrc !== false && $("autoCrc").checked) fixCrc(state.bytes);
+  renderGrid(); renderFields(); renderPills();
+}
+
+function renderPills() {
+  setPill("pillLen", "ok", "长度 <b>" + state.bytes.length + " B</b>");
+  var ok = crcOk(state.bytes);
+  setPill("pillCrc", ok ? "ok" : "err", "CRC <b>" + (ok ? "OK" : "坏") + "</b>");
+}
+
+function byteClass(i) {
+  var n = state.bytes.length;
+  if (i < 2) return "head";
+  if (i === 2) return "mode";
+  if (i >= n - 2) return "crc";
+  return "";
+}
+
+function renderGrid() {
+  var b = state.bytes, n = b.length, html = [], row, i, idx, ch;
+  html.push('<thead><tr><th>偏移</th>');
+  for (i = 0; i < 16; i++) html.push('<th>' + hex2(i) + '</th>');
+  html.push('<th style="width:120px;text-align:left">ASCII</th></tr></thead><tbody>');
+  for (row = 0; row * 16 < n; row++) {
+    var cells = [], ascii = "";
+    for (i = 0; i < 16; i++) {
+      idx = row * 16 + i;
+      if (idx >= n) { cells.push('<td></td>'); ascii += " "; continue; }
+      ch = b[idx] >= 32 && b[idx] < 127 ? String.fromCharCode(b[idx]) : ".";
+      ascii += ch;
+      cells.push('<td class="cell ' + byteClass(idx) + (idx === state.sel ? ' sel' : '') + '">'
+        + '<input data-i="' + idx + '" maxlength="2" value="' + hex2(b[idx]) + '"></td>');
+    }
+    html.push('<tr><td class="off">' + hex2(row * 16) + '</td>' + cells.join("")
+      + '<td class="ascii">' + ascii.replace(/ /g, "&nbsp;") + '</td></tr>');
+  }
+  html.push("</tbody>");
+  $("grid").innerHTML = html.join("");
+  Array.prototype.forEach.call($("grid").querySelectorAll("input"), function (inp) {
+    inp.addEventListener("focus", function () { state.sel = +inp.dataset.i; renderGrid(); });
+    inp.addEventListener("change", function () {
+      var v = parseInt(inp.value, 16);
+      if (isNaN(v)) { renderGrid(); return; }
+      state.bytes[+inp.dataset.i] = v & 0xFF;
+      touch(true);
+    });
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") inp.blur();
+    });
+  });
+}
+
+var FIELD_LABELS = { yaw: "偏航角", yaw_vel: "偏航角速度", yaw_acc: "偏航角加速度",
+                     pitch: "俯仰角", pitch_vel: "俯仰速度", pitch_acc: "俯仰加速度",
+                     "q.w": "四元数 w", "q.x": "四元数 x", "q.y": "四元数 y", "q.z": "四元数 z",
+                     bullet_speed: "弹速 m/s", bullet_count: "累计弹数", mode: "模式",
+                     head: "帧头", crc16: "CRC", "尾部字节": "尾部（未被 CRC 覆盖之外的字节）" };
+
+function renderFields() {
+  var rows = describe(state.bytes), html = [], i, r, val;
+  for (i = 0; i < rows.length; i++) {
+    r = rows[i];
+    var label = FIELD_LABELS[r.name] || r.name;
+    if (r.kind === "mode") {
+      html.push('<tr><td class="n">mode</td><td><select data-off="2" data-kind="mode">'
+        + [0, 1, 2, 3].map(function (m) {
+            return '<option value="' + m + '"' + (m === r.val ? " selected" : "") + '>' + m
+                 + (m === 0 ? " 不控制" : m === 1 ? " 控云台" : m === 2 ? " 控云台+开火" : " 打符") + '</option>';
+          }).join("") + '</select></td><td class="u">u8</td></tr>');
+      continue;
+    }
+    if (r.kind === "head" || r.kind === "crc" || r.kind === "raw") {
+      html.push('<tr><td class="n">' + r.name + '</td><td class="mono">' + r.val + '</td>'
+        + '<td class="u">' + (r.unit || "") + '</td></tr>');
+      continue;
+    }
+    val = (r.kind === "u16") ? r.val : (+r.val).toFixed(6);
+    html.push('<tr><td class="n" title="' + label + '">' + r.name + '</td>'
+      + '<td><input type="number" step="0.01" data-off="' + r.off + '" data-kind="' + r.kind + '" value="' + val + '"></td>'
+      + '<td class="u">' + (r.kind === "f32" ? (r.deg ? (+r.val * 57.29578).toFixed(2) + "°" : "f32@" + r.off) : "") + '</td></tr>');
+  }
+  $("fields").innerHTML = html.join("");
+  Array.prototype.forEach.call($("fields").querySelectorAll("input,select"), function (el) {
+    el.addEventListener("change", function () {
+      var off = +el.dataset.off, kind = el.dataset.kind, v = parseFloat(el.value);
+      if (kind === "mode") { state.bytes[2] = (+el.value) & 0xFF; }
+      else if (isNaN(v)) { renderFields(); return; }
+      else if (kind === "u16") { new DataView(state.bytes.buffer).setUint16(off, Math.round(v) & 0xFFFF, true); }
+      else { f32set(state.bytes, off, v); }
+      touch(true);
+    });
+  });
+  var names = rows.filter(function (x) { return x.kind === "f32"; }).map(function (x) { return x.name; }).join(" · ");
+  $("structHint").textContent = (state.bytes.length === DOWN_LEN ? "按下行 29 B 解码："
+      : state.bytes.length === UP_LEN ? "按上行 43 B 解码：" : "非标准长度（" + state.bytes.length + " B），按 f32 铺：")
+      + names + (crcOk(state.bytes) ? "" : "（CRC 现在不对，改完值会自动重算）");
+}
+
+function parseHexInput(text) {
+  var clean = text.replace(/0x/gi, " ").replace(/[^0-9a-fA-F]/g, " ").trim();
+  var parts = clean.split(/\s+/).filter(Boolean), out = [];
+  for (var i = 0; i < parts.length; i++) {
+    if (parts[i].length > 2) {                    // 允许 "535001" 这种连写
+      for (var j = 0; j < parts[i].length; j += 2) out.push(parseInt(parts[i].substr(j, 2), 16));
+    } else out.push(parseInt(parts[i], 16));
+  }
+  return out.filter(function (v) { return v >= 0 && v <= 255; });
+}
+
+/* ---------------------------------------------------------------- 串口 */
+if (!("serial" in navigator)) {
+  $("serialWarn").innerHTML = '<div class="warnbox">当前浏览器没有 <b>Web Serial</b>：'
+    + '请用 Chrome / Edge 打开，且页面在 https、localhost 或 file:// 下运行。</div>';
+}
+
+var upParser = new Parser(UP_LEN, decodeUpFrame);
+var upCount = 0, upBad = 0, upT0 = 0;
+
+function onSerialChunk(u8) {
+  if ($("logHexAll").checked) logLine("rx", "RX " + u8.length + "B: " + hexBytes(u8));
+  upT0 = upT0 || performance.now();
+  var frames = upParser.feed(u8);
+  for (var i = 0; i < frames.length; i++) showUp(frames[i]);
+}
+var lastRGB = 0;
+
+function showUp(f) {
+  upCount++;
+  var hz = 0, dt = (performance.now() - (upT0 || performance.now())) / 1000;
+  if (dt > 0.5) hz = upCount / dt;
+  var el = $("lastUp");
+  el.innerHTML =
+      '<div>mode</div><div>' + f.mode + " · " + f.mode_str + '</div>'
+    + '<div>yaw / pitch</div><div class="mono">' + f.yaw.toFixed(4) + " rad / " + f.pitch.toFixed(4) + " rad"
+    + ' <span style="color:var(--dim)">(' + (f.yaw * 57.29578).toFixed(2) + "° / " + (f.pitch * 57.29578).toFixed(2) + '°)</span></div>'
+    + '<div>yaw_vel / pitch_vel</div><div class="mono">' + f.yaw_vel.toFixed(3) + " / " + f.pitch_vel.toFixed(3) + '</div>'
+    + '<div>弹速 / 弹数</div><div class="mono">' + f.bullet_speed.toFixed(2) + " m/s / " + f.bullet_count + '</div>'
+    + '<div>|q|</div><div class="mono">' + f.q_norm.toFixed(5) + (Math.abs(f.q_norm - 1) > 0.01 ? ' <span style="color:#ffa8a8">≠1</span>' : '') + '</div>'
+    + '<div>帧率</div><div class="mono">' + hz.toFixed(2) + ' Hz · 共 ' + upCount + ' 帧 · 坏帧滑动 ' + upParser.bad + ' 次</div>';
+  if (upCount % 10 === 1) {
+    logLine("rx", "UP#" + upCount + " mode=" + f.mode_str + " yaw=" + (f.yaw * 57.29578).toFixed(2)
+      + "° pitch=" + (f.pitch * 57.29578).toFixed(2) + "° v=" + f.bullet_speed.toFixed(2)
+      + " n=" + f.bullet_count + " |q|=" + f.q_norm.toFixed(5));
+  }
+}
+
+async function connectSerial() {
+  if (!("serial" in navigator)) return;
+  try {
+    var port = await navigator.serial.requestPort();
+    await port.open({ baudRate: +$("baud").value, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
+    state.serial = port;
+    upParser = new Parser(UP_LEN, decodeUpFrame); upCount = 0; upT0 = 0;
+    setPill("pillSerial", "ok", "串口 <b>" + $("baud").value + "</b>");
+    $("btnSerial").textContent = "断开";
+    logLine("nav", "串口已打开 @ " + $("baud").value + " 8N1（下行帧 " + state.bytes.length + " B）");
+    readLoop(port);
+  } catch (e) {
+    logLine("bad", "打开串口失败：" + e.message + "（串口被占用？先停 sentry_noros）");
+    setPill("pillSerial", "err", "串口 <b>失败</b>");
+  }
+}
+
+async function readLoop(port) {
+  while (port && port.readable) {
+    var reader;
+    try { reader = port.readable.getReader(); } catch (e) { break; }
+    state.reader = reader;
+    try {
+      while (true) {
+        var res = await reader.read();
+        if (res.done) break;
+        if (res.value) onSerialChunk(res.value);
+      }
+    } catch (e) {
+      logLine("bad", "串口读失败：" + e.message);
+    } finally {
+      try { reader.releaseLock(); } catch (_) {}
+      state.reader = null;
+    }
+  }
+}
+
+async function disconnectSerial() {
+  stopLoop();
+  try { if (state.reader) await state.reader.cancel(); } catch (_) {}
+  try { if (state.serial) await state.serial.close(); } catch (_) {}
+  state.serial = null;
+  setPill("pillSerial", "", "串口 <b>未连接</b>");
+  $("btnSerial").textContent = "连接";
+  logLine("nav", "串口已断开");
+}
+
+async function sendOnce() {
+  if (!state.serial || !state.serial.writable) { logLine("bad", "串口没连上，发不了"); return false; }
+  var w = state.serial.writable.getWriter();
+  try {
+    await w.write(state.bytes.slice());
+    if ($("logHexAll").checked) logLine("tx", "TX " + state.bytes.length + "B: " + hexBytes(state.bytes));
+    return true;
+  } catch (e) {
+    logLine("bad", "写串口失败：" + e.message);
+    return false;
+  } finally {
+    try { w.releaseLock(); } catch (_) {}
+  }
+}
+
+function stopLoop() {
+  if (state.loopTimer) { clearInterval(state.loopTimer); state.loopTimer = 0; $("btnSendLoop").textContent = "持续发送"; }
+}
+
+/* ---------------------------------------------------------------- WS 嗅探 */
+var HEADER_COLS = ["topic", "sub", "count", "hz", "payload", "bytes", "json"];
+
+function wsConnect() {
+  var url = $("wsUrl").value.trim();
+  try { state.ws = new WebSocket(url, "foxglove.websocket.v1"); }
+  catch (e) { logLine("bad", "WS 地址无效：" + e.message); return; }
+  state.ws.binaryType = "arraybuffer";
+  state.subs = {}; state.rows = {}; state.counts = {}; state.wsT0 = performance.now();
+  $("wsTable").querySelector("tbody").innerHTML = "";
+  setPill("pillWs", "warn", "WS <b>连接中</b>");
+
+  state.ws.onopen = function () {
+    setPill("pillWs", "ok", "WS <b>已连接</b>");
+    $("btnWsAll").disabled = false;
+    $("btnWs").textContent = "断开";
+    $("wsInfo").textContent = "等待 advertise…";
+    logLine("nav", "WS 已连接 " + url);
+  };
+  state.ws.onclose = function () {
+    setPill("pillWs", "", "WS <b>未连接</b>");
+    $("btnWsAll").disabled = true;
+    $("btnWs").textContent = "连接";
+    logLine("nav", "WS 已断开");
+  };
+  state.ws.onerror = function () { logLine("bad", "WS 出错（服务没起？端口不对？见 _run/ws_port）"); };
+  state.ws.onmessage = function (ev) {
+    if (typeof ev.data === "string") onWsText(ev.data);
+    else onWsBinary(new Uint8Array(ev.data));
+  };
+}
+
+function onWsText(text) {
+  var msg;
+  try { msg = JSON.parse(text); } catch (e) { return; }
+  if (msg.op === "advertise") {
+    var chans = msg.channels || [];
+    $("wsInfo").textContent = "通道 " + chans.length + " 个（点「订阅全部通道」）";
+    state.channels = chans;
+    logLine("nav", "advertise：" + chans.length + " 通道");
+  } else if (msg.op === "status") {
+    /* 心跳，忽略 */
+  } else if (msg.op === "serviceCallResponse" || msg.op === "advertiseServices") {
+    logLine("nav", "WS op=" + msg.op);
+  }
+}
+
+function subscribeAll() {
+  if (!state.ws || state.ws.readyState !== 1) return;
+  var subs = [], i = 1;
+  state.subs = {};
+  (state.channels || []).forEach(function (ch) {
+    state.subs[i] = ch.topic;
+    subs.push({ id: i, channelId: ch.id });
+    i++;
+  });
+  state.ws.send(JSON.stringify({ op: "subscribe", subscriptions: subs }));
+  logLine("nav", "订阅 " + subs.length + " 路（订阅 id ≠ 通道 id，注意区分）");
+}
+
+var lastDraw = 0;
+function onWsBinary(u8) {
+  if (u8.length < 13) return;
+  var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  var sub = dv.getUint32(1, true);
+  var ts = dv.getBigUint64(5, true);
+  var payloadBytes = u8.length - 13;
+  var text = new TextDecoder().decode(u8.subarray(13));
+  var key = String(sub);
+
+  state.counts[key] = (state.counts[key] || 0) + 1;
+  if (!state.rows[key]) {
+    state.rows[key] = { topic: state.subs[sub] || ("sub#" + sub), n: 0, lastTs: ts, json: "", hex: "" };
+    var tr = document.createElement("tr");
+    tr.dataset.key = key;
+    tr.innerHTML = '<td class="tp"></td><td class="num">' + sub + '</td><td class="num c">0</td>'
+      + '<td class="num hz">—</td><td class="num pl">0</td><td class="hx"></td><td class="js mono"></td>';
+    $("wsTable").querySelector("tbody").appendChild(tr);
+  }
+  var row = state.rows[key];
+  row.n++;
+  if (performance.now() - lastDraw > 400) { drawWsRows(); lastDraw = performance.now(); }
+  if (row.n % 20 === 1) {
+    var preview = text.length > 120 ? text.slice(0, 120) + "…" : text;
+    logLine("rx", "WS " + (state.subs[sub] || sub) + " sub=" + sub + " " + payloadBytes + "B " + preview);
+  }
+}
+
+function drawWsRows() {
+  if ($("wsPause").checked) return;
+  var dt = (performance.now() - (state.wsT0 || performance.now())) / 1000;
+  Object.keys(state.rows).forEach(function (k) {
+    var r = state.rows[k], tr = $("wsTable").querySelector('tr[data-key="' + k + '"]');
+    if (!tr) return;
+    tr.querySelector(".tp").textContent = r.topic;
+    tr.querySelector(".c").textContent = r.n;
+    tr.querySelector(".hz").textContent = dt > 1 ? (r.n / dt).toFixed(1) : "—";
+    tr.querySelector(".pl").textContent = r.payloadBytes || 0;
+    tr.querySelector(".hx").textContent = r.hex || "";
+    tr.querySelector(".js").textContent = r.json || "";
+  });
+}
+
+/* ---------------------------------------------------------------- 事件绑定 */
+document.addEventListener("DOMContentLoaded", function () {
+  renderGrid(); renderFields(); renderPills();
+
+  $("btnSerial").addEventListener("click", function () {
+    if (state.serial) disconnectSerial(); else connectSerial();
+  });
+  $("btnSendOnce").addEventListener("click", function () { sendOnce(); });
+  $("btnSendLoop").addEventListener("click", async function () {
+    if (state.loopTimer) { stopLoop(); return; }
+    var ms = Math.max(1, +$("period").value || 50);
+    var ok = await sendOnce();
+    if (!ok) return;
+    $("btnSendLoop").textContent = "停止发送";
+    state.loopTimer = setInterval(function () { sendOnce(); }, ms);
+    logLine("nav", "开始周期发送：" + state.bytes.length + " B / " + ms + " ms");
+  });
+
+  $("autoCrc").addEventListener("change", function () { touch(true); });
+  $("btnCrc").addEventListener("click", function () { fixCrc(state.bytes); touch(false); });
+  $("btnClear").addEventListener("click", function () {
+    state.bytes = new Uint8Array([]); state.sel = -1; touch(false);
+  });
+  $("tplDown").addEventListener("click", function () {
+    state.bytes = makeDown(1, 0, 0, 0, -0.2, 0, 0); state.sel = -1; touch(false);
+    logLine("nav", "载入下行 29 B 模板");
+  });
+  $("tplUp").addEventListener("click", function () {
+    state.bytes = makeUp(1, [1, 0, 0, 0], 0, 0, 0, 0, 22, 0); state.sel = -1; touch(false);
+    logLine("nav", "载入上行 43 B 模板");
+  });
+
+  function addBytes(at) {
+    var add = parseHexInput($("addHex").value);
+    if (!add.length) { logLine("bad", "没有可加的字节（先在输入框写 01 02）"); return; }
+    var b = state.bytes, crcAt = Math.max(0, b.length - 2);
+    var pos = (at === "sel" && state.sel >= 0 && state.sel < crcAt) ? state.sel + 1 : crcAt;
+    var out = new Uint8Array(b.length + add.length);
+    out.set(b.subarray(0, pos), 0);
+    out.set(add, pos);
+    out.set(b.subarray(pos), pos + add.length);
+    state.bytes = out;
+    state.sel = pos + add.length - 1;
+    touch(true);
+    logLine("nav", "加 " + add.length + " B 到偏移 " + pos + "：" + add.map(hex2).join(" ")
+      + " → 现在 " + state.bytes.length + " B");
+  }
+  $("btnAppend").addEventListener("click", function () { addBytes("crc"); });
+  $("btnInsert").addEventListener("click", function () { addBytes("sel"); });
+  $("btnDel").addEventListener("click", function () {
+    if (state.sel < 0 || state.sel >= state.bytes.length) { logLine("bad", "先点一个字节选中它"); return; }
+    var b = state.bytes, i = state.sel, out = new Uint8Array(b.length - 1);
+    out.set(b.subarray(0, i), 0); out.set(b.subarray(i + 1), i);
+    state.bytes = out; state.sel = Math.min(i, out.length - 1); touch(true);
+    logLine("nav", "删除偏移 " + i + " → 现在 " + out.length + " B");
+  });
+  $("btnPaste").addEventListener("click", function () {
+    var v = parseHexInput($("pasteHex").value);
+    if (!v.length) { logLine("bad", "粘贴框是空的"); return; }
+    state.bytes = new Uint8Array(v); state.sel = -1; touch(false);
+    logLine("nav", "载入 " + v.length + " B：" + (crcOk(state.bytes) ? "CRC OK" : "CRC 不对"));
+  });
+
+  $("btnWs").addEventListener("click", function () {
+    if (state.ws && state.ws.readyState <= 1) { state.ws.close(); state.ws = null; }
+    else wsConnect();
+  });
+  $("btnWsAll").addEventListener("click", subscribeAll);
+  $("btnLogClear").addEventListener("click", function () { $("log").innerHTML = ""; });
+
+  /* 表格每 400ms 刷新一次，把 row 里最新的 json/hex 画上去 */
+  setInterval(function () {
+    Object.keys(state.rows).forEach(function (k) { /* 数据在 onWsBinary 里累积 */ });
+    drawWsRows();
+  }, 400);
+});
+</script>
+</body>
+</html>

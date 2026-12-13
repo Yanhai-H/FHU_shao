@@ -1,0 +1,201 @@
+# 功能7：哨兵视觉 + Mid-360S 雷达建图/导航（Foxglove 统一可视化）
+
+在**功能6 完全不动**的前提下新建的一份完整实现：
+视觉链路原封不动，新增雷达 → 二维建图 → A\* 目的地导航 → Foxglove，
+所有消息都带**真实时间戳**，界面上**只有真实测量值**（没设备就是空的，不画假线）。
+
+```
+01_serial_foxglove  02_serial_noros  03_cpp_real  04_serial_io  05/06_sentry_foxglove   ← 都不动
+07_sentry_lidar_foxglove  ← 本功能
+```
+
+---
+
+## 1. 一键启动
+
+```bash
+cd /home/feihu/sp_vision_25
+New_Start/07_sentry_lidar_foxglove/start.sh            # 视觉 + 雷达 + Foxglove 界面
+New_Start/07_sentry_lidar_foxglove/start.sh --check    # 只自检，不启动（会真的去探测雷达 3 s）
+New_Start/07_sentry_lidar_foxglove/start.sh --no-lidar # 等价功能6，只跑视觉
+```
+
+常用参数（其余沿用功能6：`-c <配置>`、`--no-camera`、`--no-serial`、`--ws-port`）：
+
+| 参数 | 作用 |
+|---|---|
+| `--no-lidar` / `--lidar` | 关/开雷达（默认开） |
+| `--lidar-ip 192.168.1.12` | 跳过广播发现，直连指定雷达 |
+| `--lidar-host 192.168.1.50` | 本机网卡 IP（多网卡时必须指定） |
+| `--z-min -0.25` `--z-max 0.65` | 参与建图的高度带（雷达系，米）：排除地面与天花板 |
+| `--clearance 0.28` | A\* 净空半径（米），走廊窄就调小 |
+| `--goal-port 9876` | 目标点 UDP 端口（0 = 关闭） |
+
+雷达网络（一次性）：给雷达供电 → 网线连电脑 → 有线网卡设到雷达同网段
+（雷达默认 192.168.1.1 段，本机可取 192.168.1.50/24）→ 关掉 Livox Viewer
+→ 允许 UDP 56000（发现）/56101（应答）/56301（点云）。
+启动脚本会先探 3 秒，探不到只警告、不阻断（视觉照常跑）。
+
+---
+
+## 2. 设目的地（三种方式，都发到同一个入口）
+
+```bash
+# 1) Foxglove 里：3D!map 面板双击地面 —— 面板的 publish 已配成 /nav/goal
+# 2) 命令行 UDP：
+echo '{"x":1.5,"y":-0.4}' | nc -u -w0 127.0.0.1 9876
+echo '{"clear":true}'     | nc -u -w0 127.0.0.1 9876
+# 3) Foxglove 的 Publish 面板：topic=/nav/goal，payload={"x":...,"y":...}
+```
+
+坐标系是 **map**（雷达首次成功定位的位置为原点，x 为当时正前方，单位米）。
+规划成功后 `/nav/scene` 里出现橙色路径，`/map/image` 上也会画出来，
+`/nav/status` 的 `guide` 字段给出"左转 23° · 剩余 3.2 m"这样的文字。
+
+> 导航只**建议**速度（`/nav/vx`、`/nav/w`），不驱动底盘 —— 现有串口协议里没有速度字段，
+> 详见 [通信协议.md](通信协议.md) 第 7 节。
+
+---
+
+## 3. 数据链
+
+```
+Livox Mid-360S ──UDP 56301──> livox_mid360.Receiver（发现/配置/收包，真实 stamp_ns）
+    └─ slam2d.Mapper（极角降采样 → 关键帧点-面 ICP → 射线打栅格）
+        └─ slam2d.Navigator（A* + 路径跟踪，三重门槛节流重规划）
+            └─ lidar_bridge.LidarPublisher ──┐
+sentry_noros ──UDP 9870/9874/9875──> bridge（功能6 原逻辑）──┤
+                                                          ├─> Foxglove WebSocket :8765
+                                         lidar_bridge ────┘
+```
+
+同一个进程、同一个 WebSocket 服务，不额外占端口；没有 ROS。
+
+---
+
+## 4. 话题与面板
+
+| 面板 | 话题 | 内容 |
+|---|---|---|
+| `3D!map` | `/lidar/points` `/map/cells` `/nav/scene` | 真实点云（map 系）+ 障碍栅格 + 机器人/路径/轨迹/目标；双击设目标 |
+| `3D!vision` | `/scene` `/camera/*` | 云台、装甲板、瞄准点、弹道（视觉世界系 world） |
+| `Image!map` | `/map/image` | 占据栅格 PNG（未知深灰 / 空闲浅灰 / 障碍近黑 / 路径橙 / 机器人青） |
+| `Image!raw` `Image!ann` | `/camera/raw` `/camera/annotated` | 海康原图与标注图 |
+| `Plot!lidar` | `/lidar/hz` `/lidar/pts` `/lidar/matched` `/lidar/icp_res` | 点云帧率、投影点数、ICP 内点数、残差 |
+| `Plot!pose` | `/slam/x` `/slam/y` `/slam/yaw_deg` `/slam/step_m` | 位姿与单帧位移 |
+| `Plot!nav` | `/nav/dist_m` `/nav/path_m` `/nav/vx` `/nav/w` | 距离、路径长度、建议速度 |
+| `Plot!sentry` | `/sentry/err_*` `/sentry/cmd_*` `/sentry/gimbal_*` | 视觉跟随误差 |
+| `Plot!perf` `Plot!tx` | `/sentry/fps` `yolo_ms` `loop_ms` `tx_age_ms` `frame_id` `tx_seq` `rx_hz` | 性能与下发记账 |
+| `Indicator!*` | `/lidar/online` `/sentry/mode` `camera_ok` `serial_ok` `target_lock` `cmd_fire` | 状态灯 |
+| `RawMessages!nav` `RawMessages!raw` | `/nav/status` `/sentry/raw` | 全量 JSON |
+
+布局由 `make_layout.py` 生成（**不是手写 JSON**）：
+
+```bash
+/usr/bin/python3 make_layout.py --check     # 生成 + schema 校验（19 个面板）
+/usr/bin/python3 make_layout.py --tree      # 只看结构
+```
+
+---
+
+## 5. 时间戳规则（本功能的核心要求）
+
+1. `livox_mid360` 在 `recvfrom` 返回的那一刻取 `time.time_ns()`，作为这一帧的 `stamp_ns`；
+2. 由此帧派生出的**所有**消息（点云、栅格图、导航场景、状态、每条曲线）
+   header 与 WS 帧时间戳都用这个 `stamp_ns`，不用"发布时刻"；
+3. `/nav/status` 额外给 `age_ms`（= 现在 − stamp）和 `stale`，
+   界面上一眼能看出是不是在放旧数据；从没来过点云时 `age_ms = null`（不是 0，更不是 1e9）；
+4. 视觉侧（功能6）原有字段 `frame_id` / `tx_ts_ms` / `tx_age_ms` 原样保留，
+   曲线横轴用 `receiveTime`，所以"图表有时间变化"是真实的。
+
+---
+
+## 6. 「全为真实值」怎么落实
+
+| 要求 | 落实方式 |
+|---|---|
+| 不造假数据 | 没雷达 → `/lidar/*` 一条都不发，`/lidar/online = 0`，`state = 等待雷达`；没相机 → 图像通道空着 |
+| 不混坐标系 | 视觉世界系 `world`（云台原点）与雷达地图系 `map`（雷达原点）**没有标定关系**，因此拆成两个 3D 面板，各自 `followTf` 自己的 frame，不硬拼 |
+| 曲线都是测量值 | 每条曲线来自一次真实匹配：点数、内点数、ICP 残差、位移、路径长度…… 没有"计数器动画"式的假信号 |
+| 时间可信 | 见第 5 节；`stale=true` 时界面显示的是真实"过期"状态，而不是伪造成正在更新 |
+| 点云抽稀 | 超过 `--cloud-max`（默认 8000）等间隔抽稀**真实点**，不插值、不补点 |
+
+> 自检里出现的"合成房间"只存在于 `lidar_selftest.py` 进程内，用来验证算法与打包，
+> **永远不进 Foxglove**。
+
+---
+
+## 7. 验证（不需要雷达/相机）
+
+```bash
+cd New_Start/07_sentry_lidar_foxglove
+
+/usr/bin/python3 lidar_selftest.py            # 建图/规划/点云打包/PNG/场景/状态/协议，7 组共 30 项
+/usr/bin/python3 elec_protocol.py --selftest  # 29B/43B 编解码 + CRC 表对拍
+/usr/bin/python3 livox_mid360.py --probe 3    # 只探测雷达（0=发现 / 1=没有）
+
+# 起了服务之后，用零依赖探针看通道和实际消息数（没有界面也能判断）
+/usr/bin/python3 ws_probe.py -d 5
+```
+
+`lidar_selftest.py` 的实测结果（本机）：位姿误差 0.001 m / 24 帧全部成功建图 /
+280 个障碍格（8×6 m 房间周长 ÷ 0.1 m）/ A\* 9 点 0.92 m / PNG 1200×1200 / 30 项全通过。
+
+---
+
+## 7.5 看不到相机图像，怎么查
+
+图像这条链是 `C++ → UDP 9874/9875 分片 → 服务端重组 → WS /camera/raw`，四段任意一段断都是空白。
+服务端在 Foxglove 连上 8 秒后会**自己判定并打日志**（`_run/viz.log`），照着日志走就行：
+
+| `viz.log` 里的那句 | 断在哪 | 怎么修 |
+|---|---|---|
+| `服务端一帧图都没收到（img=0/0）` | C++ 没发 | C++ 没跑 / `--img-port` 不是 9874 / `control.json` 里 `publish_images=false` |
+| `链路是通的（已收到 N 帧），但 C++ 报 camera_ok=0` | 相机没出帧 | **画面是占位图**，见下 |
+| `图在发（N 帧），但没有任何 Image 面板订阅` | 界面没订 | 导入本目录 `layout.json`，或手动选下拉框的 topic |
+| `图像正常：已发 N 帧、界面订阅 M 路` | 已经通了 | 还看不到就是面板太小/被折叠 |
+
+**占位图长什么样**：`src/sentry_noros.cpp:363` 的 `placeholder()` 会画三行字，尺寸 960×540：
+
+- 没识别到相机：`NO CAMERA` + `run without --no-camera after plugging the camera`
+- 相机在、但拿不到帧：`CAMERA OPENING / NO FRAME` + `device present but no frame yet - check USB bandwidth / exposure`
+- 底部固定一句：`degraded: pipeline keeps running, see /status/* topics`
+
+看到这三行**就说明链路没问题，是相机没出帧**——最大嫌疑是相机挂在 USB2 (480M) 口上被带宽压死：
+3072×2048 Bayer8 一帧 6.29 MB，6 fps 就是 37.7 MB/s，正好顶满 USB2 上限。
+`lsusb -t` 里看到相机在 `480M` 那一档就是它，换 USB3 口即可。
+
+不依赖界面的一键判定（存一帧下来直接看内容）：
+
+```bash
+/usr/bin/python3 ws_probe.py -d 4 --save-image /tmp/shots
+# /tmp/shots/camera_raw.jpg  camera_annotated.jpg
+# 正常是 800×450 的实拍画面；占位图则是深色底 + 上面那几行字
+```
+
+---
+
+## 8. 文件说明
+
+| 文件 | 作用 |
+|---|---|
+| `livox_mid360.py` | Mid-360S 发现/配置/收包；`--probe` 可用于启动前探测；无 psutil 时退回 `ip` 命令 |
+| `slam2d.py` | 关键帧点-面 ICP + 占据栅格 + A\* + 路径跟踪（删掉了原仓库的仿真器） |
+| `nav_scene.py` | 位姿/路径/轨迹/目标 → `foxglove.SceneUpdate`（frame=map，id 固定） |
+| `lidar_bridge.py` | 发布器：点云/栅格/地图 PNG/导航场景/状态/曲线；目标点 UDP 入口 |
+| `foxglove_sentry.py` | 功能6 的桥 + 雷达集成（`--lidar/--no-lidar` 等参数） |
+| `scene3d.py` | 视觉世界系 3D（原样沿用功能6） |
+| `make_layout.py` | 生成 `layout.json`（19 面板，含 schema 自检） |
+| `elec_protocol.py` | 我↔电控 29B/43B 编解码 + CRC + 监听/回放工具 |
+| `通信协议.md` | 通信协议文档（字段表、时序、故障对照、导航缺口） |
+| `start.sh` `start_hik.sh` `gen_config.py` | 启动与配置生成（沿用功能6，加了雷达选项） |
+| `ws_probe.py` `ws_grab.py` | 零依赖通道/图像探针（沿用功能6） |
+
+---
+
+## 9. 已知限制
+
+- 二维平面假设：需要雷达**水平**安装、缓慢移动；大角度倾斜、快速旋转会掉定位；
+- 没有 IMU 去畸变、没有回环校正、不跨楼层；地图 60×60 m（600 格 × 0.1 m）用完为止；
+- 点云中断超过 8 s 会自动重新发现设备，**重连后地图从零重建**（`gen` 变号，侧栏可看）；
+- 导航只给建议速度，底盘驱动需要电控扩帧（见 [通信协议.md](通信协议.md) 第 7 节）。

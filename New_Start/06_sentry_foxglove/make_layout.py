@@ -71,18 +71,31 @@ def image(topic):
     }
 
 
-def plot(paths, ylabel=""):
-    """Plot 面板。paths 是 line() 的列表。"""
+def plot(paths, ylabel="", window=12.0):
+    """Plot 面板。paths 是 line() 的列表。
+
+    键名以 Foxglove 2.42 的 Plot 面板源码为准（从 app.asar 里核对过）：
+      - 曲线数组叫 `paths`（不是 `series`），项里用 value/enabled/color/label
+      - 刻度开关叫 `showXAxisLabels` / `showYAxisLabels`，
+        以前写的 `showXAxis` / `showYAxis` 是废键，一直被静默忽略
+      - x 轴时间窗口：只要给了 `followingViewWidth`，内部 `pt()` 就判成 Sliding；
+        再写 `timeWindowMode` 反而可能撞上枚举字符串不一致
+      - `isSynced` 有效：「Sync with other plots」，所有 Plot 共用一条时间轴
+    `window` 是滑动窗口秒数。原先 30s 太宽——y 轴自动缩放后，
+    每秒 0.1ms 级别的抖动在 30 秒跨度里被压成一条直线，看着就像"数据不动"。
+    """
     return {
-        "showXAxis": True,
-        "showYAxis": True,
+        "showXAxisLabels": True,
+        "showYAxisLabels": True,
+        "showLegend": True,
         "xAxisVal": "timestamp",
         "xAxisLabel": "时间",
         "isSynced": True,
-        "followingViewWidth": 30,
+        "followingViewWidth": window,
+        "playbackBarPosition": "right",
         "paths": paths,
         "yAxisLabel": ylabel,
-        "legend": {"position": "floating", "visible": True},
+        "legend": {"position": "floating"},
     }
 
 
@@ -214,12 +227,12 @@ def build_panels():
             line("/sentry/err_pitch_deg.data", "pitch err (deg)", "#4dabf7"),
             line("/sentry/cmd_yaw_deg.data", "cmd yaw (deg)", "#ffd43b"),
             line("/sentry/gimbal_yaw_deg.data", "gimbal yaw (deg)", "#69db7c"),
-        ], "deg"),
+        ], "deg", 20),
         # 弹道/距离单独一图：量纲差太多，混在误差图里会把误差压成一条线
         "Plot!dist": plot([
             line("/sentry/dist.data", "dist (m)", "#ffa94d"),
             line("/sentry/bullet_speed.data", "bullet speed (m/s)", "#9775fa"),
-        ], "m / (m/s)"),
+        ], "m / (m/s)", 20),
         # 帧率/耗时：排查卡顿用
         "Plot!perf": plot([
             line("/sentry/fps.data", "fps", "#38d9a9"),
@@ -229,12 +242,25 @@ def build_panels():
             # loop_ms 只是这一圈算得快不快，帧年龄还含"等相机出图"的时间。
             # 相机供帧跟不上时，loop_ms 很漂亮而 tx_age_ms 会一路翘起来。
             line("/sentry/tx_age_ms.data", "frame age (ms)", "#ffa94d"),
-        ], "fps / ms"),
-        # 下发包序号：只在本机递增值，跳号 = 丢包或该帧没发。
-        # 是一条单调爬升的斜线；出现平台就说明那段时间一包没发出去。
+        ], "fps / ms", 12),
+        # 时间在走的证据 + 下发记账。
+        # frame_id 只在出图时自增（img_fps≈15Hz），是一条阶梯上升线；
+        # 它一旦走平，说明相机/出图停了，此时 tx_seq 平不是下发的问题。
+        # tx_seq 每发一包 +1，跳号 = 丢包；serial=SIM 时恒 0，是正常现象。
         "Plot!tx": plot([
-            line("/sentry/tx_seq.data", "tx seq", "#e599f7"),
-        ], "包序号"),
+            line("/sentry/frame_id.data", "frame_id (出图计数)", "#4dabf7"),
+            line("/sentry/tx_seq.data", "tx seq (下发包号)", "#e599f7"),
+            line("/sentry/rx_hz.data", "rx Hz (下位机上行)", "#12b886"),
+        ], "计数 / Hz", 12),
+        # 直接画 /sentry/raw 里的顶层字段。
+        # 和上面那些单字段通道的区别：这里走的是整包 JSON（875B/帧），
+        # 用来确认「raw 这条通道本身在流动」，字段名和 RawMessages 面板里看到的完全一致。
+        "Plot!raw": plot([
+            line("/sentry/raw.frame_id", "raw.frame_id", "#4dabf7"),
+            line("/sentry/raw.armor_count", "raw.armor_count", "#ffa94d"),
+            line("/sentry/raw.aim_valid", "raw.aim_valid", "#38d9a9"),
+            line("/sentry/raw.target_lock", "raw.target_lock", "#ff6b6b"),
+        ], "raw 字段", 12),
 
         # ---- 状态灯
         "Indicator!mode": indicator(T_MODE,
@@ -280,37 +306,56 @@ def ladder(ids, pcts):
     return node
 
 
+def row_of(ids):
+    """把一串面板左右均分（每个 1/n）。
+
+    和 ladder 的区别：ladder 的 pcts 是手写的递推比例，容易算错；
+    等宽时直接用 100/(n-i) 递推，n 个面板天然各占 1/n。
+    """
+    n = len(ids)
+    node = ids[-1]
+    for i in range(n - 2, -1, -1):
+        node = split(ids[i], node, "row", 100.0 / (n - i))
+    return node
+
+
 def build_tree():
-    """整块画面的拼接。比例注释是「占父级多少」，改之前先想清楚层级。"""
-    # 左：原图在上、标注图在下，**各占 50%**。
-    # 给标注图更多空间会把原图压成一条缝，看起来就像"布局里没有原图"，等大最稳。
+    """整块画面的拼接。比例注释是「占父级多少」，改之前先想清楚层级。
+
+    布局目标：**曲线要够宽**。旧版把 5 个状态灯竖着堆成一条 24% 宽的窄带，
+    曲线全被挤到左下角一小块，12 秒的抖动压缩在 200px 宽的格子里根本看不出来。
+    现在改成：
+        上班部分 60% 图像列 | 40% 3D
+        下班部分 2×2 曲线（误差/距离、性能/下发+raw）
+        最底一条 8% 高的横排状态灯 —— 灯只需要一行字，不需要 1/4 屏宽
+    """
+    # 上：左图像（原图/标注各半），右 3D
     images = split("Image!raw", "Image!ann", "column", 50)
+    top = split(images, "3D!scene", "row", 60)
 
-    # 右下：误差曲线在左；右列自上而下是 距离 / 性能 / 下发序号
-    # （下发序号是新增的，单独一条，和误差曲线挤一张图会把误差压成直线）
-    plots = split(
-        "Plot!err",
-        split("Plot!dist", split("Plot!perf", "Plot!tx", "column", 50), "column", 55),
-        "row", 58)
+    # 下左：误差在上、距离在下（都是"看数值"的，上下分比左右分更宽）
+    plots_a = split("Plot!err", "Plot!dist", "column", 55)
+    # 下右：性能在上，下发序号与 raw 并排在下
+    plots_b = split("Plot!perf", split("Plot!tx", "Plot!raw", "row", 50), "column", 50)
 
-    # 右：3D 场景占 62%，曲线占余下
-    right = split("3D!scene", plots, "column", 62)
+    bottom = split(plots_a, plots_b, "row", 50)
 
-    # 主体：图像列 58%、右侧 42%（两张图各自变宽，1280×1024 缩下去仍看得清）
-    main = split(images, right, "row", 58)
+    # 上 52% / 下 48%
+    work = split(top, bottom, "column", 52)
 
-    # 最右一列：5 个状态灯竖叠 + 原始 JSON（mosaic 没有侧栏，只能这样排）
-    status = ladder([
+    # 底部横排：5 个状态灯（各 15.6%）+ 原始 JSON（22%）。
+    # RawMessages 给 22% 宽是为了还能看清字段名，高度只有 8% 但能滚动。
+    status = row_of([
         "Indicator!mode",
         "Indicator!cam",
         "Indicator!ser",
         "Indicator!lock",
         "Indicator!fire",
         "RawMessages!raw",
-    ], [50, 50, 33, 25, 30])
+    ])
 
-    # 主体 76% / 状态列 24%
-    return split(main, status, "row", 76)
+    # 工作区 92% / 状态条 8%
+    return split(work, status, "column", 92)
 
 
 def build():

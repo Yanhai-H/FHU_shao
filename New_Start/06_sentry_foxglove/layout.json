@@ -103,12 +103,14 @@
       "imageMode": {}
     },
     "Plot!err": {
-      "showXAxis": true,
-      "showYAxis": true,
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
       "xAxisVal": "timestamp",
       "xAxisLabel": "时间",
       "isSynced": true,
-      "followingViewWidth": 30,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
       "paths": [
         {
           "value": "/sentry/err_yaw_deg.data",
@@ -141,17 +143,18 @@
       ],
       "yAxisLabel": "deg",
       "legend": {
-        "position": "floating",
-        "visible": true
+        "position": "floating"
       }
     },
     "Plot!dist": {
-      "showXAxis": true,
-      "showYAxis": true,
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
       "xAxisVal": "timestamp",
       "xAxisLabel": "时间",
       "isSynced": true,
-      "followingViewWidth": 30,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
       "paths": [
         {
           "value": "/sentry/dist.data",
@@ -170,17 +173,18 @@
       ],
       "yAxisLabel": "m / (m/s)",
       "legend": {
-        "position": "floating",
-        "visible": true
+        "position": "floating"
       }
     },
     "Plot!perf": {
-      "showXAxis": true,
-      "showYAxis": true,
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
       "xAxisVal": "timestamp",
       "xAxisLabel": "时间",
       "isSynced": true,
-      "followingViewWidth": 30,
+      "followingViewWidth": 12,
+      "playbackBarPosition": "right",
       "paths": [
         {
           "value": "/sentry/fps.data",
@@ -213,30 +217,88 @@
       ],
       "yAxisLabel": "fps / ms",
       "legend": {
-        "position": "floating",
-        "visible": true
+        "position": "floating"
       }
     },
     "Plot!tx": {
-      "showXAxis": true,
-      "showYAxis": true,
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
       "xAxisVal": "timestamp",
       "xAxisLabel": "时间",
       "isSynced": true,
-      "followingViewWidth": 30,
+      "followingViewWidth": 12,
+      "playbackBarPosition": "right",
       "paths": [
+        {
+          "value": "/sentry/frame_id.data",
+          "enabled": true,
+          "label": "frame_id (出图计数)",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
         {
           "value": "/sentry/tx_seq.data",
           "enabled": true,
-          "label": "tx seq",
+          "label": "tx seq (下发包号)",
           "color": "#e599f7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/rx_hz.data",
+          "enabled": true,
+          "label": "rx Hz (下位机上行)",
+          "color": "#12b886",
           "timestampMethod": "receiveTime"
         }
       ],
-      "yAxisLabel": "包序号",
+      "yAxisLabel": "计数 / Hz",
       "legend": {
-        "position": "floating",
-        "visible": true
+        "position": "floating"
+      }
+    },
+    "Plot!raw": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 12,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/sentry/raw.frame_id",
+          "enabled": true,
+          "label": "raw.frame_id",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/raw.armor_count",
+          "enabled": true,
+          "label": "raw.armor_count",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/raw.aim_valid",
+          "enabled": true,
+          "label": "raw.aim_valid",
+          "color": "#38d9a9",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/raw.target_lock",
+          "enabled": true,
+          "label": "raw.target_lock",
+          "color": "#ff6b6b",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "raw 字段",
+      "legend": {
+        "position": "floating"
       }
     },
     "Indicator!mode": {
@@ -371,34 +433,39 @@
   "layout": {
     "first": {
       "first": {
-        "first": "Image!raw",
-        "second": "Image!ann",
-        "direction": "column",
-        "splitPercentage": 50
+        "first": {
+          "first": "Image!raw",
+          "second": "Image!ann",
+          "direction": "column",
+          "splitPercentage": 50
+        },
+        "second": "3D!scene",
+        "direction": "row",
+        "splitPercentage": 60
       },
       "second": {
-        "first": "3D!scene",
-        "second": {
+        "first": {
           "first": "Plot!err",
-          "second": {
-            "first": "Plot!dist",
-            "second": {
-              "first": "Plot!perf",
-              "second": "Plot!tx",
-              "direction": "column",
-              "splitPercentage": 50
-            },
-            "direction": "column",
-            "splitPercentage": 55
-          },
-          "direction": "row",
-          "splitPercentage": 58
+          "second": "Plot!dist",
+          "direction": "column",
+          "splitPercentage": 55
         },
-        "direction": "column",
-        "splitPercentage": 62
+        "second": {
+          "first": "Plot!perf",
+          "second": {
+            "first": "Plot!tx",
+            "second": "Plot!raw",
+            "direction": "row",
+            "splitPercentage": 50
+          },
+          "direction": "column",
+          "splitPercentage": 50
+        },
+        "direction": "row",
+        "splitPercentage": 50
       },
-      "direction": "row",
-      "splitPercentage": 58
+      "direction": "column",
+      "splitPercentage": 52
     },
     "second": {
       "first": "Indicator!mode",
@@ -411,22 +478,22 @@
             "second": {
               "first": "Indicator!fire",
               "second": "RawMessages!raw",
-              "direction": "column",
-              "splitPercentage": 30
+              "direction": "row",
+              "splitPercentage": 50.0
             },
-            "direction": "column",
-            "splitPercentage": 25
+            "direction": "row",
+            "splitPercentage": 33.333333333333336
           },
-          "direction": "column",
-          "splitPercentage": 33
+          "direction": "row",
+          "splitPercentage": 25.0
         },
-        "direction": "column",
-        "splitPercentage": 50
+        "direction": "row",
+        "splitPercentage": 20.0
       },
-      "direction": "column",
-      "splitPercentage": 50
+      "direction": "row",
+      "splitPercentage": 16.666666666666668
     },
-    "direction": "row",
-    "splitPercentage": 76
+    "direction": "column",
+    "splitPercentage": 92
   }
 }

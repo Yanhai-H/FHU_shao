@@ -1,0 +1,704 @@
+{
+  "configById": {
+    "3D!map": {
+      "general": {},
+      "cameraState": {
+        "distance": 16.0,
+        "perspective": true,
+        "phi": 62.0,
+        "thetaOffset": 30.0,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 50.0,
+        "near": 0.05,
+        "far": 200.0
+      },
+      "followMode": "follow-pose",
+      "followTf": "map",
+      "scene": {
+        "transforms": {
+          "showLabel": false
+        }
+      },
+      "transforms": {},
+      "topics": {
+        "/lidar/points": {
+          "visible": true
+        },
+        "/map/cells": {
+          "visible": true
+        },
+        "/nav/scene": {
+          "visible": true
+        }
+      },
+      "layers": {
+        "grid_layer": {
+          "visible": true,
+          "frameLocked": true,
+          "label": "Grid",
+          "layerId": "foxglove.Grid",
+          "frameId": "map",
+          "size": 20,
+          "divisions": 20,
+          "lineWidth": 1,
+          "color": "#248eff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {
+        "type": "point",
+        "pointTopic": "/nav/goal",
+        "poseTopic": "/initialpose",
+        "poseEstimateTopic": "",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    },
+    "3D!vision": {
+      "general": {},
+      "cameraState": {
+        "distance": 6.5,
+        "perspective": true,
+        "phi": 55.0,
+        "thetaOffset": 35.0,
+        "target": [
+          0,
+          0,
+          0.25
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45.0,
+        "near": 0.1,
+        "far": 3000.0
+      },
+      "followMode": "follow-pose",
+      "followTf": "world",
+      "scene": {
+        "transforms": {
+          "showLabel": false
+        }
+      },
+      "transforms": {},
+      "topics": {
+        "/scene": {
+          "visible": true,
+          "showOutlines": false
+        },
+        "/camera/pose": {
+          "visible": false
+        },
+        "/camera/calib": {
+          "visible": false
+        }
+      },
+      "layers": {
+        "grid_layer": {
+          "visible": false,
+          "frameLocked": true,
+          "label": "Grid",
+          "layerId": "foxglove.Grid",
+          "frameId": "world",
+          "size": 20,
+          "divisions": 20,
+          "lineWidth": 1,
+          "color": "#248eff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    },
+    "Image!map": {
+      "imageMode": {
+        "imageTopic": "/map/image"
+      },
+      "scene": {},
+      "imageAnnotations": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {}
+    },
+    "Image!raw": {
+      "imageMode": {
+        "imageTopic": "/camera/raw"
+      },
+      "scene": {},
+      "imageAnnotations": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {}
+    },
+    "Image!ann": {
+      "imageMode": {
+        "imageTopic": "/camera/annotated"
+      },
+      "scene": {},
+      "imageAnnotations": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {}
+    },
+    "Plot!lidar": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/lidar/hz.data",
+          "enabled": true,
+          "label": "点云帧率 (Hz)",
+          "color": "#38d9a9",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lidar/pts.data",
+          "enabled": true,
+          "label": "投影后点数",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lidar/matched.data",
+          "enabled": true,
+          "label": "ICP 内点数",
+          "color": "#e599f7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lidar/icp_res.data",
+          "enabled": true,
+          "label": "ICP 残差 (m)",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "Hz / 点 / m",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!pose": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/slam/x.data",
+          "enabled": true,
+          "label": "x (m)",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/slam/y.data",
+          "enabled": true,
+          "label": "y (m)",
+          "color": "#e599f7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/slam/yaw_deg.data",
+          "enabled": true,
+          "label": "yaw (deg)",
+          "color": "#ffd43b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/slam/step_m.data",
+          "enabled": true,
+          "label": "单帧位移 (m)",
+          "color": "#69db7c",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "m / deg",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!nav": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/nav/dist_m.data",
+          "enabled": true,
+          "label": "直线距离 (m)",
+          "color": "#ff6b6b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/nav/path_m.data",
+          "enabled": true,
+          "label": "路径长度 (m)",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/nav/vx.data",
+          "enabled": true,
+          "label": "建议 vx (m/s)",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/nav/w.data",
+          "enabled": true,
+          "label": "建议 w (rad/s)",
+          "color": "#9775fa",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "m / m·s⁻¹ / rad·s⁻¹",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!sentry": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/sentry/err_yaw_deg.data",
+          "enabled": true,
+          "label": "yaw err (deg)",
+          "color": "#ff6b6b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/err_pitch_deg.data",
+          "enabled": true,
+          "label": "pitch err (deg)",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/cmd_yaw_deg.data",
+          "enabled": true,
+          "label": "cmd yaw (deg)",
+          "color": "#ffd43b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/gimbal_yaw_deg.data",
+          "enabled": true,
+          "label": "gimbal yaw (deg)",
+          "color": "#69db7c",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "deg",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!perf": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 12,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/sentry/fps.data",
+          "enabled": true,
+          "label": "fps",
+          "color": "#38d9a9",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/yolo_ms.data",
+          "enabled": true,
+          "label": "yolo (ms)",
+          "color": "#f783ac",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/loop_ms.data",
+          "enabled": true,
+          "label": "loop (ms)",
+          "color": "#a9e34b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/tx_age_ms.data",
+          "enabled": true,
+          "label": "帧年龄 (ms)",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "fps / ms",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!tx": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 12,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/sentry/frame_id.data",
+          "enabled": true,
+          "label": "出图计数 frame_id",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/tx_seq.data",
+          "enabled": true,
+          "label": "下发包号 tx_seq",
+          "color": "#e599f7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/rx_hz.data",
+          "enabled": true,
+          "label": "上行速率 rx Hz",
+          "color": "#12b886",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "计数 / Hz",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Indicator!lidar": {
+      "path": "/lidar/online.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": 1,
+          "rawValue": 1,
+          "color": "#37b24d",
+          "label": "LIDAR"
+        },
+        {
+          "operator": "=",
+          "value": 0,
+          "rawValue": 0,
+          "color": "#c92a2a",
+          "label": "NO LIDAR"
+        }
+      ],
+      "fontSize": 18,
+      "style": "circle"
+    },
+    "Indicator!mode": {
+      "path": "/sentry/mode.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#f76707",
+          "label": "AUTO_AIM"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#495057",
+          "label": "IDLE"
+        }
+      ],
+      "fontSize": 20,
+      "style": "bulb"
+    },
+    "Indicator!cam": {
+      "path": "/sentry/camera_ok.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#37b24d",
+          "label": "CAM OK"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#c92a2a",
+          "label": "NO CAM"
+        }
+      ],
+      "fontSize": 18,
+      "style": "circle"
+    },
+    "Indicator!ser": {
+      "path": "/sentry/serial_ok.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#37b24d",
+          "label": "SERIAL"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#f59f00",
+          "label": "SIM"
+        }
+      ],
+      "fontSize": 18,
+      "style": "circle"
+    },
+    "Indicator!lock": {
+      "path": "/sentry/target_lock.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#1c7ed6",
+          "label": "LOCK"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#495057",
+          "label": "----"
+        }
+      ],
+      "fontSize": 18,
+      "style": "circle"
+    },
+    "Indicator!fire": {
+      "path": "/sentry/cmd_fire.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#e24b4a",
+          "label": "FIRE"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#3a3f4b",
+          "label": "HOLD"
+        }
+      ],
+      "fontSize": 24,
+      "style": "bulb"
+    },
+    "RawMessages!nav": {
+      "topicPath": "/nav/status",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "fontSize": 11
+    },
+    "RawMessages!raw": {
+      "topicPath": "/sentry/raw",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "fontSize": 11
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1.0
+  },
+  "layout": {
+    "first": {
+      "first": {
+        "first": "3D!map",
+        "second": {
+          "first": "Image!map",
+          "second": "Image!raw",
+          "direction": "column",
+          "splitPercentage": 60
+        },
+        "direction": "row",
+        "splitPercentage": 58
+      },
+      "second": {
+        "first": "3D!vision",
+        "second": "Image!ann",
+        "direction": "row",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 46
+    },
+    "second": {
+      "first": {
+        "first": {
+          "first": "Plot!lidar",
+          "second": {
+            "first": "Plot!pose",
+            "second": "Plot!nav",
+            "direction": "row",
+            "splitPercentage": 50.0
+          },
+          "direction": "row",
+          "splitPercentage": 33.333333333333336
+        },
+        "second": {
+          "first": "Plot!sentry",
+          "second": {
+            "first": "Plot!perf",
+            "second": "Plot!tx",
+            "direction": "row",
+            "splitPercentage": 50.0
+          },
+          "direction": "row",
+          "splitPercentage": 33.333333333333336
+        },
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "second": {
+        "first": "Indicator!lidar",
+        "second": {
+          "first": "Indicator!mode",
+          "second": {
+            "first": "Indicator!cam",
+            "second": {
+              "first": "Indicator!ser",
+              "second": {
+                "first": "Indicator!lock",
+                "second": {
+                  "first": "Indicator!fire",
+                  "second": {
+                    "first": "RawMessages!nav",
+                    "second": "RawMessages!raw",
+                    "direction": "row",
+                    "splitPercentage": 50.0
+                  },
+                  "direction": "row",
+                  "splitPercentage": 33.333333333333336
+                },
+                "direction": "row",
+                "splitPercentage": 25.0
+              },
+              "direction": "row",
+              "splitPercentage": 20.0
+            },
+            "direction": "row",
+            "splitPercentage": 16.666666666666668
+          },
+          "direction": "row",
+          "splitPercentage": 14.285714285714286
+        },
+        "direction": "row",
+        "splitPercentage": 12.5
+      },
+      "direction": "column",
+      "splitPercentage": 85
+    },
+    "direction": "column",
+    "splitPercentage": 46
+  }
+}

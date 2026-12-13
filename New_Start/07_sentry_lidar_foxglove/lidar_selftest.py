@@ -1,0 +1,204 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""lidar_selftest.py —— 功能7 离线自检（不需要雷达、不需要 Foxglove）
+
+这里造的是一个**只在自检进程里存在**的合成房间，用来验证算法与打包是否正确；
+它永远不会被发布到 Foxglove —— 线上只有 Livox 真机点云，没有别的来源。
+
+检查项：
+  1. 建图/定位：给 30 帧带真实噪声的扫描，位姿误差必须收敛在 0.2 m 内；
+  2. 路径规划：在已建好的空闲区设目标，A* 必须给出路径且首点贴近当前位置；
+  3. 点云打包：base64 → float32 还原后点数/坐标必须与输入一致（误差 < 1e-5）；
+  4. 地图 PNG：能解码，且障碍/空闲两种颜色都出现；
+  5. 导航场景：实体 id 齐全，路径点数与 A* 一致；
+  6. 状态消息：stamp_ns / age_ms / state 都是真实字段；
+  7. 电控协议：29B 下发 / 43B 上报的编解码 + CRC 自校验。
+"""
+import base64
+import math
+import sys
+import time
+
+import numpy as np
+
+import elec_protocol as ep
+import lidar_bridge as lb
+import nav_scene
+
+OK, FAIL = "  [OK]", "  [!!]"
+failures = []
+
+
+def check(cond, msg):
+    print((OK if cond else FAIL) + " " + msg)
+    if not cond:
+        failures.append(msg)
+
+
+def room_scan(pose, n_per_wall=280, noise=0.01, seed=0):
+    """合成 8×6 m 房间的墙面回波（room 系），再变换到雷达系。"""
+    rng = np.random.default_rng(seed)
+    t = np.linspace(0, 1, n_per_wall)
+    walls = [
+        np.column_stack((np.full_like(t, -4.0), np.linspace(-3, 3, n_per_wall))),
+        np.column_stack((np.full_like(t, 4.0), np.linspace(-3, 3, n_per_wall))),
+        np.column_stack((np.linspace(-4, 4, n_per_wall), np.full_like(t, -3.0))),
+        np.column_stack((np.linspace(-4, 4, n_per_wall), np.full_like(t, 3.0))),
+    ]
+    pts = np.vstack(walls)
+    pts = pts + rng.normal(0, noise, pts.shape)
+    # 房间系 → 雷达系：R(-yaw) (p - t)
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    R = np.array([[c, s], [-s, c]])
+    local = (pts - pose[:2]) @ R.T
+    keep = np.linalg.norm(local, axis=1) < 25
+    local = local[keep]
+    return np.column_stack((local, np.full(len(local), 0.15))).astype(np.float32)
+
+
+class FakeHub:
+    """只记录，不发送。"""
+
+    def __init__(self):
+        self.topics = {}
+        self.raw = {}
+
+    def publish(self, topic, payload, ts_ns=None, schema_name="", schema_obj=None):
+        self.topics.setdefault(topic, 0)
+        self.topics[topic] += 1
+        self.raw[topic] = (payload, ts_ns, schema_name)
+        return None
+
+    def push(self, topic, value, ts_ns=None):
+        self.publish(topic, {"data": value}, ts_ns)
+
+
+class Opts:
+    lidar = False
+    lidar_host = ""
+    lidar_ip = ""
+    z_min = -0.25
+    z_max = 0.65
+    clearance = 0.28
+    goal_port = 0
+    goal_host = "127.0.0.1"
+    cloud_fps = 6.0
+    cloud_max = 8000
+    map_fps = 2.0
+    map_scale = 2
+
+
+def main():
+    print("功能7 离线自检")
+    hub = FakeHub()
+    pub = lb.LidarPublisher(hub, Opts())          # 不 start()，手动喂帧
+    truth = []
+
+    print("-" * 60)
+    print("1) 建图 / 定位（24 帧，真实 ICP）")
+    for i in range(24):
+        # 机器人沿 x 走 0.08 m/帧、y 走 0.02、前 10 帧缓慢转到 3°：这就是ground truth
+        pos = np.array([0.08 * i, 0.02 * i, math.radians(3.0) * min(i, 10) / 10])
+        truth.append(pos)
+        frame = {"gen": 1, "stamp_ns": time.time_ns(),
+                 "pts3d": room_scan(pos, seed=i), "pts2d": None, "raw_n": 0}
+        frame["pts2d"] = frame["pts3d"][:, :2]
+        pub._on_frame(frame)
+    err = np.linalg.norm(pub.mapper.pose[:2] - truth[-1][:2])
+    check(err < 0.20, "末帧位姿误差 %.3f m（阈值 0.20）" % err)
+    check(pub.mapper.frames >= 20, "成功建图帧数 %d / 24" % pub.mapper.frames)
+    st = pub.mapper.stats()
+    check(st["cells_obs"] > 200, "命中栅格 %d 个（8×6 m 房间周长 28 m ÷ 0.1 m ≈ 280 格）"
+          % st["cells_obs"])
+    check(st["cells_free"] > 3000, "空闲栅格 %d 个" % st["cells_free"])
+
+    print("-" * 60)
+    print("2) 目的地导航（A* + 路径跟踪）")
+    goal = (pub.mapper.pose[0] + 0.80, pub.mapper.pose[1] + 0.30)   # 房间内、正前方的空闲区
+    check(pub.set_goal_text('{"x": %.2f, "y": %.2f}' % goal), "接收目标点")
+    ok = pub.nav.replan(pub.mapper)
+    check(ok, "A* 给出路径")
+    if ok:
+        check(len(pub.nav.path) >= 2, "路径点 %d 个" % len(pub.nav.path))
+        check(pub.nav.path_len > 0.5, "路径长度 %.2f m" % pub.nav.path_len)
+        head = np.linalg.norm(pub.nav.path[0] - pub.mapper.pose[:2])
+        check(head < 0.35, "路径起点贴合当前位姿（%.2f m）" % head)
+    pub.nav.tick(pub.mapper)
+    check(abs(pub.nav.vx) > 0, "输出建议速度 vx=%.2f m/s  w=%.2f rad/s" % (pub.nav.vx, pub.nav.w))
+
+
+    print("-" * 60)
+    print("3) 点云打包（foxglove.PointCloud）")
+    pts = np.array([[1.0, 2.0, 0.1], [-0.5, 0.25, -0.2]], np.float32)
+    msg = lb.encode_points(pts, 123456789)
+    raw = base64.b64decode(msg["data"])
+    back = np.frombuffer(raw, "<f4").reshape(-1, 3)
+    check(msg["point_stride"] == 12 and len(msg["fields"]) == 3, "stride=12、3 个字段")
+    check(np.allclose(back, pts, atol=1e-6), "float32 往返无损")
+    check(msg["timestamp"]["sec"] == 0 and msg["timestamp"]["nsec"] == 123456789,
+          "时间戳按真实纳秒写入")
+    check("contentEncoding" in lb.POINT_SCHEMA["properties"]["data"],
+          "schema 带 contentEncoding=base64（否则面板解不出二进制）")
+
+    print("-" * 60)
+    print("4) 地图 PNG（CompressedImage）")
+    png = lb.render_map_png(pub.mapper, pub.nav, scale=2)
+    check(png is not None and png[:8] == b"\x89PNG\r\n\x1a\n", "PNG 头正确，%d 字节" % len(png or b""))
+    import cv2
+    img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    check(img.shape[:2] == (1200, 1200), "尺寸 %s（600 格 ×2）" % (img.shape[:2],))
+    uniq = np.unique(img.reshape(-1, 3), axis=0)
+    check(len(uniq) >= 4, "出现的颜色数 %d（未知/空闲/障碍/路径/机器人）" % len(uniq))
+    check(bool((img == np.array([18, 18, 20], np.uint8)).all(axis=2).any()), "有障碍色")
+    check(bool((img == np.array([196, 200, 200], np.uint8)).all(axis=2).any()), "有空闲色")
+
+    print("-" * 60)
+    print("5) 导航场景（SceneUpdate）")
+    pub.nav.replan(pub.mapper)          # 目标还在，重算一次路径，场景里才有路径实体
+    sc = nav_scene.build(time.time_ns(), pub.mapper.pose, pub.nav.path, pub.mapper.trail,
+                         (1.0, 1.0))
+    ids = [e["id"] for e in sc["entities"]]
+    check("nav_robot" in ids and "nav_heading" in ids and "nav_trail" in ids,
+          "实体 id: %s" % ", ".join(ids))
+    ent = [e for e in sc["entities"] if e["id"] == "nav_path"]
+    check(bool(ent) and len(ent[0]["lines"][0]["points"]) == len(pub.nav.path),
+          "路径折线点数与 A* 一致（%d 点）" % (len(ent[0]["lines"][0]["points"]) if ent else 0))
+    check(pub.set_goal_text('{"clear": true}') and pub.nav.goal is None, "清除目标")
+    check(all(e["frame_id"] == "map" for e in sc["entities"]), "帧 id 统一为 map（不与视觉 world 混）")
+
+    print("-" * 60)
+    print("6) 状态消息与通道计数")
+    st_msg = hub.raw["/nav/status"][0]
+    check({"stamp_ns", "age_ms", "state", "pose"} <= set(st_msg), "状态字段齐全")
+    check(st_msg["age_ms"] >= 0, "age_ms=%.1f（真实新鲜度）" % st_msg["age_ms"])
+    for topic in ("/lidar/points", "/map/cells", "/map/image", "/nav/scene", "/nav/status"):
+        check(hub.topics.get(topic, 0) > 0, "%s 已发布 %d 次" % (topic, hub.topics.get(topic, 0)))
+
+    print("-" * 60)
+    print("7) 与电控的串口协议（29B 下发 / 43B 上报）")
+    down = ep.encode_vision(True, True, 0.5, 1.0, 0.0, -0.2, 0.3, 0.0)
+    check(len(down) == 29, "下发帧 %d 字节" % len(down))
+    check(down[:2] == b"SP", "帧头 'S','P'")
+    back = ep.decode_vision(down)
+    check(abs(back["yaw"] - 0.5) < 1e-6 and back["fire"] is True, "下发帧解码一致")
+    up = ep.encode_gimbal(1, (1.0, 0.0, 0.0, 0.0), 0.1, 0.2, -0.05, 0.0, 22.0, 7)
+    check(len(up) == 43, "上报帧 %d 字节" % len(up))
+    g = ep.decode_gimbal(up)
+    check(g["mode"] == 1 and abs(g["bullet_speed"] - 22.0) < 1e-6 and g["bullet_count"] == 7,
+          "上报帧解码一致")
+    bad = bytearray(up)
+    bad[20] ^= 0xFF
+    check(ep.decode_gimbal(bytes(bad)) is None, "CRC 错误能被拒（改 1 个字节）")
+
+    print("-" * 60)
+    if failures:
+        print("自检失败 %d 项：" % len(failures))
+        for f in failures:
+            print("  - " + f)
+        return 1
+    print("自检全部通过")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
