@@ -1,0 +1,125 @@
+{
+  "configById": {
+    "3D!map": {
+      "general": {},
+      "cameraState": {
+        "distance": 16.0,
+        "perspective": true,
+        "phi": 62.0,
+        "thetaOffset": 30.0,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 50.0,
+        "near": 0.05,
+        "far": 200.0
+      },
+      "followMode": "follow-pose",
+      "followTf": "map",
+      "scene": {
+        "transforms": {
+          "showLabel": false
+        }
+      },
+      "transforms": {},
+      "topics": {
+        "/lidar/points": {
+          "visible": true
+        },
+        "/map/cells": {
+          "visible": true
+        },
+        "/nav/scene": {
+          "visible": true
+        }
+      },
+      "layers": {
+        "grid_layer": {
+          "visible": true,
+          "frameLocked": true,
+          "label": "Grid",
+          "layerId": "foxglove.Grid",
+          "frameId": "map",
+          "size": 20,
+          "divisions": 20,
+          "lineWidth": 1,
+          "color": "#248eff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "imageMode": {}
+    },
+    "Image!map": {
+      "imageMode": {
+        "imageTopic": "/map/image"
+      },
+      "scene": {},
+      "imageAnnotations": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {}
+    },
+    "Image!raw": {
+      "imageMode": {
+        "imageTopic": "/camera/raw"
+      },
+      "scene": {},
+      "imageAnnotations": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {}
+    },
+    "Image!undistorted": {
+      "imageMode": {
+        "imageTopic": "/camera/undistorted"
+      },
+      "scene": {},
+      "imageAnnotations": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {}
+    }
+  },
+  "globalVariables": {},
+  "layout": {
+    "direction": "row",
+    "splitPercentage": 55,
+    "first": {
+      "direction": "column",
+      "first": "3D!map",
+      "second": "Image!map"
+    },
+    "second": {
+      "direction": "column",
+      "first": "Image!raw",
+      "second": "Image!undistorted"
+    }
+  },
+  "playbackConfig": {
+    "speed": 1.0
+  },
+  "userNodes": {}
+}
