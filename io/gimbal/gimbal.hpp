@@ -65,6 +65,35 @@ struct __attribute__((packed)) NavToChassis
 
 static_assert(sizeof(NavToChassis) == 13, "NavToChassis 必须是 13 字节（协议固定）");
 
+/// 合并帧（云台指令 + 底盘导航，**一次 write 发完**），38 字节，帧头 'S','X'。
+///
+/// 为什么是 38 而不是 29+13=42：
+///   两帧各有 2 B 帧头和 2 B CRC，合并后这三段只留一份 → 42 - 4 = 38。
+///
+/// ⚠ 帧头必须换新（'S','X'），不能继续用 'S','P' + 42 字节：
+///   电控旧固件按"固定 29 字节"切帧，长度一变它会把第 30 字节起当成下一帧帧头，
+///   整条链接永久错位。换帧头则旧固件是"不认识就丢"，不会错位。
+///
+/// 云台 6 个 float 的顺序与 VisionToGimbal 完全一致（偏移都后移 0 字节，
+/// 只有帧头/crc 的位置变了），电控改起来只需要改长度常量和导航字段解析。
+struct __attribute__((packed)) VisionNavFrame
+{
+  uint8_t head[2] = {'S', 'X'};
+  uint8_t mode;  // 云台：0: 不控制, 1: 控制云台但不开火, 2: 控制云台且开火
+  float yaw;
+  float yaw_vel;
+  float yaw_acc;
+  float pitch;
+  float pitch_vel;
+  float pitch_acc;
+  uint8_t nav_mode;  // 底盘：0: 停车, 1: 按 vx/wz 走, 2: 急停
+  float vx;          // 前进速度，m/s（正=前进）
+  float wz;          // 转向角速度，rad/s（正=左转）
+  uint16_t crc16;    // CRC-16/MCRF4XX，覆盖 0..35，小端
+};
+
+static_assert(sizeof(VisionNavFrame) == 38, "VisionNavFrame 必须是 38 字节（协议固定）");
+
 enum class GimbalMode
 {
   IDLE,        // 空闲
@@ -111,6 +140,13 @@ public:
   /// mode=0 表示停车（电控应忽略 vx/wz 并刹停）。
   void send_nav(uint8_t mode, float vx, float wz);
 
+  /// 发一帧**合并帧**（38 字节，帧头 'S','X'）：云台指令 + 底盘导航一次 write。
+  ///
+  /// 与 send()+send_nav() 二选一：合并模式下每拍只写一次串口，下位机永远不会
+  /// 在一次 read 里拿到"29 B 之后紧跟 13 B"这种半包情形。
+  /// g 里的 head/crc16 字段不参与打包（合并帧有自己的帧头和 CRC）。
+  void send_combined(const VisionToGimbal & g, uint8_t nav_mode, float vx, float wz);
+
 private:
   serial::Serial serial_;
 
@@ -121,6 +157,7 @@ private:
   GimbalToVision rx_data_;
   VisionToGimbal tx_data_;
   NavToChassis tx_nav_data_;   // 独立缓冲：导航帧与云台帧各自算 CRC，互不影响
+  VisionNavFrame tx_van_data_;  // 合并帧缓冲（与上面两个互不干扰，可同时存在）
 
   GimbalMode mode_ = GimbalMode::IDLE;
   GimbalState state_;

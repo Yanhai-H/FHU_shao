@@ -208,6 +208,26 @@ def main():
     badnav[2] ^= 0xFF
     check(ep.decode_nav(bytes(badnav)) is None, "导航帧 CRC 错误能被拒")
 
+    print("-" * 60)
+    print("9) 合并帧（38 B 'S','X'）：云台 + 导航一次 write")
+    com = ep.encode_combined(1, 0.350, 0.0, 0.0, 0.120, 0.0, 0.0, 1, 0.375, 0.479)
+    check(len(com) == 38 and com[:2] == b"SX",
+          "合并帧 %d 字节、帧头 'S','X'" % len(com))
+    # 云台段必须与 29 B 帧逐字节相同，电控迁移时字段不用重新倒
+    plain = ep.encode_vision(True, False, 0.350, 0.0, 0.0, 0.120, 0.0, 0.0)
+    check(com[2:27] == plain[2:27], "云台段（mode + 6×f32）与 29 B 帧逐字节一致")
+    back = ep.decode_combined(com)
+    check(back is not None and back["nav_mode"] == 1 and abs(back["vx"] - 0.375) < 1e-6
+          and abs(back["pitch"] - 0.120) < 1e-6, "合并帧往返一致（云台 + 导航都对）")
+    badcom = bytearray(com)
+    badcom[30] ^= 0xFF
+    check(ep.decode_combined(bytes(badcom)) is None, "合并帧 CRC 错误能被拒")
+    got = ep.Parser().feed(com + plain + nav + b"\x53\x58" + b"\x00" * 8, dirn="down")
+    check(len(got) == 3, "同一 read 里 38/29/13 三种帧都能分流（%d 帧）" % len(got))
+    p2 = ep.Parser()
+    ok2 = p2.feed(plain[:1], dirn="down") == [] and len(p2.feed(plain[1:], dirn="down")) == 1
+    check(ok2, "帧头被 chunk 边界切开（'S' | 'P'）不丢帧")
+
     saved = (pub.receiver, pub.nav.goal, pub.nav.dist, pub.nav.vx, pub.nav.w,
              pub.nav.path, pub.nav.guide)
     # 自检进程没 start()，pub.receiver 本身就是 None —— 不能拿它当"有雷达"来恢复，

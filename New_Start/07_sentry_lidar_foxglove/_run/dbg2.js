@@ -1,0 +1,14 @@
+const fs = require("fs");
+const src = fs.readFileSync(__dirname + "/../debug_console.html", "utf8");
+const blocks = [...src.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+const mod = { exports: {} };
+new Function("module", "exports", blocks.find(b => b.includes("module.exports")))(mod, mod.exports);
+const K = mod.exports;
+const nav = K.makeNav(1, 0.40, 0);
+console.log("nav", K.hexBytes(nav), "len", nav.length);
+console.log("crcOk", K.crcOk(nav));
+console.log("crc16(buf,0,len-2)=", K.crc16(nav, 0, nav.length - 2).toString(16));
+const stored = nav[nav.length-2] | (nav[nav.length-1] << 8);
+console.log("stored=", stored.toString(16));
+console.log("down crcOk", K.crcOk(K.makeDown(1,0,0,0,-0.2,0,0)));
+console.log("van crcOk", K.crcOk(K.makeCombined(1,0.35,0,0,0.12,0,0,1,0.375,0.479)));

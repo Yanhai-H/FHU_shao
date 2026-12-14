@@ -128,6 +128,7 @@
       <button id="tplDown">云台 29 B</button>
       <button id="tplUp">上报 43 B</button>
       <button id="tplNav">导航 13 B</button>
+      <button id="tplVan">合并 38 B</button>
       <button id="btnCrc">重算 CRC</button>
       <button class="danger" id="btnClear">清空</button>
     </div>
@@ -205,6 +206,7 @@ var DOWN_LEN = 29, UP_LEN = 43, HEAD = [0x53, 0x50];
    （29 B 云台帧一个字都没动，两帧共存于同一条串口，靠帧头分流） */
 var NAV_LEN = 13, NAV_HEAD = [0x53, 0x4E];
 var NAV_MODES = { 0: "停车", 1: "正常", 2: "急停" };
+var VAN_LEN = 38, VAN_HEAD = [0x53, 0x58];   // 'S','X' 合并帧：云台 + 导航一次 write
 
 var CRC_TABLE = (function () {
   var t = new Uint16Array(256), i, j, c;
@@ -276,6 +278,22 @@ function makeNav(mode, vx, wz) {
   return fixCrc(b);
 }
 function isNavHead(b) { return b.length >= 2 && b[0] === NAV_HEAD[0] && b[1] === NAV_HEAD[1]; }
+
+/* 合并帧（38 B 'S','X'）：云台 6 槽 + 导航 mode/vx/wz 一次发完。
+   云台字段偏移与 29 B 帧完全相同（3/7/11/15/19/23），只有帧头和 CRC 位置变了。 */
+function makeCombined(gmode, yaw, yawVel, yawAcc, pitch, pitchVel, pitchAcc, nmode, vx, wz) {
+  var b = new Uint8Array(VAN_LEN);
+  b[0] = VAN_HEAD[0]; b[1] = VAN_HEAD[1]; b[2] = gmode & 0xFF;
+  f32set(b, 3, yaw); f32set(b, 7, yawVel); f32set(b, 11, yawAcc);
+  f32set(b, 15, pitch); f32set(b, 19, pitchVel); f32set(b, 23, pitchAcc);
+  b[27] = nmode & 0xFF;
+  f32set(b, 28, vx); f32set(b, 32, wz);
+  return fixCrc(b);
+}
+function isVanHead(b) { return b.length >= 2 && b[0] === VAN_HEAD[0] && b[1] === VAN_HEAD[1]; }
+function decodeVanFrame(b) {
+  return { gimbal_mode: b[2], nav_mode: b[27], vx: f32get(b, 28), wz: f32get(b, 32) };
+}
 function decodeNavFrame(b) {
   return { mode: b[2], mode_str: NAV_MODES[b[2]] || "?", vx: f32get(b, 3), wz: f32get(b, 7) };
 }
@@ -285,6 +303,23 @@ function decodeNavFrame(b) {
  * 剩余不足 4 B 的尾部单列（这就是"加字节"之后的样子）。 */
 function describe(b) {
   var out = [], deg = 57.29577951308232, i, off, bodyEnd = b.length - 2;
+  if (isVanHead(b)) {                       // 'S','X' → 合并帧，云台段 + 导航段
+    out.push({ off: 0, name: "head", val: "SX", unit: "", kind: "head" });
+    if (b.length > 2) out.push({ off: 2, name: "云台 mode", val: b[2], unit: "", kind: "mode" });
+    var vnm = ["yaw", "yaw_vel", "yaw_acc", "pitch", "pitch_vel", "pitch_acc"];
+    for (i = 0; i < 6; i++) {
+      off = 3 + 4 * i;
+      if (off + 4 > 27) break;
+      out.push({ off: off, name: vnm[i], val: f32get(b, off),
+                 unit: (i === 0 || i === 3) ? "deg" : "", kind: "f32", deg: (i === 0 || i === 3) });
+    }
+    if (b.length > 27) out.push({ off: 27, name: "导航 mode", val: b[27], unit: "", kind: "navmode" });
+    if (b.length >= 32) out.push({ off: 28, name: "vx", val: f32get(b, 28), unit: "m/s", kind: "f32" });
+    if (b.length >= 36) out.push({ off: 32, name: "wz", val: f32get(b, 32), unit: "rad/s", kind: "f32" });
+    if (b.length >= 2) out.push({ off: b.length - 2, name: "crc16",
+      val: hex2(b[b.length - 2]) + " " + hex2(b[b.length - 1]), unit: crcOk(b) ? "OK" : "坏", kind: "crc" });
+    return out;
+  }
   if (isNavHead(b)) {                       // 'S','N' → 导航帧，字段完全不同
     out.push({ off: 0, name: "head", val: "SN", unit: "", kind: "head" });
     if (b.length > 2) out.push({ off: 2, name: "mode", val: b[2], unit: "", kind: "navmode" });
@@ -387,7 +422,9 @@ if (typeof module !== "undefined" && module.exports) {
                      makeDown: makeDown, makeUp: makeUp, describe: describe, hexBytes: hexBytes,
                      Parser: Parser, decodeUpFrame: decodeUpFrame, DOWN_LEN: DOWN_LEN, UP_LEN: UP_LEN,
                      makeNav: makeNav, decodeNavFrame: decodeNavFrame, NAV_LEN: NAV_LEN,
-                     isNavHead: isNavHead };
+                     NAV_HEAD: NAV_HEAD, isNavHead: isNavHead,
+                     makeCombined: makeCombined, decodeVanFrame: decodeVanFrame,
+                     VAN_LEN: VAN_LEN, VAN_HEAD: VAN_HEAD, isVanHead: isVanHead };
 }
 </script>
 
@@ -551,7 +588,8 @@ if (!("serial" in navigator)) {
 
 var upParser = new Parser(UP_LEN, decodeUpFrame);
 var navParser = new Parser(NAV_LEN, decodeNavFrame, NAV_HEAD);
-var upCount = 0, upBad = 0, upT0 = 0;
+var vanParser = new Parser(VAN_LEN, decodeVanFrame, VAN_HEAD);   // 合并帧 'S','X'
+var upCount = 0, upBad = 0, upT0 = 0, vanCount = 0;
 
 function onSerialChunk(u8) {
   if ($("logHexAll").checked) logLine("rx", "RX " + u8.length + "B: " + hexBytes(u8));
@@ -562,6 +600,14 @@ function onSerialChunk(u8) {
   for (var k = 0; k < navs.length; k++) {
     logLine("rx", "NAV#" + (navParser.n || 0) + " mode=" + navs[k].mode_str
       + " vx=" + navs[k].vx.toFixed(3) + " m/s wz=" + navs[k].wz.toFixed(3) + " rad/s");
+  }
+  // 合并帧：一次 read 里同时有云台和导航，控制台上一条就同时报出来
+  var vans = vanParser.feed(u8);
+  for (var m = 0; m < vans.length; m++) {
+    vanCount++;
+    var v = vans[m];
+    logLine("rx", "SX#" + vanCount + " 云台 m" + v.gimbal_mode + " | 导航 " + (NAV_MODES[v.nav_mode] || "?")
+      + " vx=" + v.vx.toFixed(3) + " m/s wz=" + v.wz.toFixed(3) + " rad/s");
   }
 }
 var lastRGB = 0;
@@ -789,6 +835,10 @@ document.addEventListener("DOMContentLoaded", function () {
   $("tplUp").addEventListener("click", function () {
     state.bytes = makeUp(1, [1, 0, 0, 0], 0, 0, 0, 0, 22, 0); state.sel = -1; touch(false);
     logLine("nav", "载入上行 43 B 模板");
+  });
+  $("tplVan").addEventListener("click", function () {
+    state.bytes = makeCombined(1, 0, 0, 0, -0.2, 0, 0, 1, 0.40, 0.00); state.sel = -1; touch(false);
+    logLine("nav", "载入合并 38 B 模板（'S','X'：云台 6 槽 + 导航 mode/vx/wz + CRC）");
   });
 
   function addBytes(at) {

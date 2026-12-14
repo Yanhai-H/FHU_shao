@@ -391,6 +391,13 @@ struct Control
   double nav_max_wz = 2.0;     // 转向角速度限幅 rad/s
   double nav_timeout_ms = 500; // 超时没新指令 → 发 mode=0 停车（不是继续走旧值）
   double nav_rate_hz = 20.0;   // 导航帧下发频率
+
+  // 帧模式，决定"云台 + 导航"是分两次写还是合成一帧写：
+  //   "auto"   默认：有导航（nav_port>0 且 nav_enable）→ 合并 38 B；否则老的分两次写
+  //            → 功能5/6 不接导航，行为与改动前**逐字节一致**，不受影响
+  //   "merged" 强制合并（38 B 'S','X'），即使没有导航数据也合并，导航字段填 0 停车
+  //   "legacy" 强制分开发（29 B 'S','P' + 13 B 'S','N'），电控还没改时的回退开关
+  std::string frame_mode = "auto";
 };
 
 double pick(const json & j, const char * k, double fallback)
@@ -447,6 +454,11 @@ bool apply_control(const std::string & text, Control & c, bool log_it)
   c.nav_max_wz = std::clamp(pick(j, "nav_max_wz", c.nav_max_wz), 0.05, 6.0);
   c.nav_timeout_ms = std::clamp(pick(j, "nav_timeout_ms", c.nav_timeout_ms), 50.0, 5000.0);
   c.nav_rate_hz = std::clamp(pick(j, "nav_rate_hz", c.nav_rate_hz), 1.0, 50.0);
+  c.frame_mode = j.value("frame_mode", c.frame_mode);
+  if (c.frame_mode != "auto" && c.frame_mode != "merged" && c.frame_mode != "legacy") {
+    tools::logger()->warn("[nav] frame_mode=\"{}\" 不认识，按 auto 处理", c.frame_mode);
+    c.frame_mode = "auto";
+  }
 
   if (j.contains("camera") && j["camera"].is_object()) {
     c.exposure_ms = pick(j["camera"], "exposure_ms", c.exposure_ms);
@@ -624,7 +636,6 @@ int main(int argc, char * argv[])
     if (!gimbal) tools::logger()->info("[nav] 当前没有串口：只收指令、不发帧（nav_sent 恒 0）");
   }
   tools::Exiter exiter;
-
   // ---- 控制文件首次加载
   Control ctl;
   std::string ctl_text;
@@ -635,6 +646,24 @@ int main(int argc, char * argv[])
   fs::create_directories(control_path.parent_path().empty() ? fs::path(".") : control_path.parent_path());
 
   tools::logger()->info("================================================");
+
+  // ---- 帧模式：把"云台 + 导航"合成 38 B 一帧（'S','X'）还是分两次写
+  //
+  // auto 的判据是"本程序是否真的在管底盘"：功能5/6 不接导航（nav_port=0 或没有
+  // NavLink），它们必须继续发 29 B 老帧，否则会打乱已经在跑的电控。
+  const bool merged = (ctl.frame_mode == "merged") ||
+                      (ctl.frame_mode == "auto" && nav_link && ctl.nav_enable);
+  if (merged && !gimbal) {
+    tools::logger()->info("[nav] 帧模式=合并 38 B 'S','X'（当前无串口，只记账不发）");
+  } else if (merged) {
+    tools::logger()->info(
+      "[nav] 帧模式=合并 38 B 'S','X'：云台 + 导航同一个包，%.0f Hz 一次 write"
+      "（电控必须已支持 'S','X'；未改前改 control.json 的 frame_mode 为 legacy 回退）",
+      ctl.nav_rate_hz);
+  } else {
+    tools::logger()->info(
+      "[nav] 帧模式=分离：29 B 'S','P' 云台帧 + 13 B 'S','N' 导航帧，两次 write");
+  }
 
   const auto t0 = std::chrono::steady_clock::now();
   auto last_ctl = t0;
@@ -668,6 +697,11 @@ int main(int argc, char * argv[])
   double nav_rx_vx = 0;
   double nav_rx_wz = 0;
   bool nav_sent = false;
+  // 合并模式专用：本拍算出来的云台指令要留到 5b 段统一发，
+  // 这样"云台 15 Hz（跟图像）/ 导航 20 Hz（独立）"两个节拍才能装进同一个包。
+  io::VisionToGimbal last_cmd{};
+  bool last_cmd_valid = false;
+  uint64_t combined_seq = 0;  // 合并帧累计包数（= 真正的串口 write 次数）
   auto next_nav = t0;       // 下次该发导航帧的时刻（独立于图像帧率）
 
   while (!exiter.exit()) {
@@ -775,24 +809,43 @@ int main(int argc, char * argv[])
     }
 
     // ---- 5. 下发（串口活着且进入自瞄才控云台）
-    // 时间戳/序号只在视觉侧记录，不写进串口包（包长 29 字节不动）。
+    // 时间戳/序号只在视觉侧记录，不写进串口包。
     if (gimbal && serial_live) {
       double yaw_vel = 0;
       if (command.control) {
         yaw_vel = 0.7 * yaw_vel_lp + 0.3 * (command.yaw - gimbal_ypr[0]) / 0.01;
         yaw_vel_lp = yaw_vel;
       }
-      if (command.control)
-        gimbal->send(true, command.shoot, float(command.yaw), float(yaw_vel), 0.0f,
-                     float(command.pitch), 0.0f, 0.0f);
-      else
-        gimbal->send(false, false, 0, 0, 0, 0, 0, 0);
+      // 先把这一拍的云台指令装进 VisionToGimbal，两条分支都用同一份，
+      // 保证 merged 与 legacy 发出去的云台字节**完全一致**（只有帧头和长度不同）。
+      io::VisionToGimbal g{};
+      if (command.control) {
+        g.mode = command.shoot ? 2 : 1;
+        g.yaw = float(command.yaw);
+        g.yaw_vel = float(yaw_vel);
+        g.yaw_acc = 0.0f;
+        g.pitch = float(command.pitch);
+        g.pitch_vel = 0.0f;
+        g.pitch_acc = 0.0f;
+      } else {
+        g.mode = 0;
+        g.yaw = g.yaw_vel = g.yaw_acc = 0.0f;
+        g.pitch = g.pitch_vel = g.pitch_acc = 0.0f;
+      }
 
-      // 真正发出去的那一包才计数：跳号=这帧没发（或串口写失败）
-      tx_seq++;
-      tx_mode = command.control ? (command.shoot ? 2 : 1) : 0;
-      tx_ts_ms = std::chrono::duration_cast<std::chrono::milliseconds>(img_t - t0).count();
-      tx_sent = true;
+      if (merged) {
+        // 合并模式：本拍不发，留给 5b 段按 nav_rate_hz 统一发合并帧。
+        last_cmd = g;
+        last_cmd_valid = true;
+        tx_sent = false;  // 半拍记账：真正发了由 5b 段置 true
+      } else {
+        gimbal->send(g);
+        // 真正发出去的那一包才计数：跳号=这帧没发（或串口写失败）
+        tx_seq++;
+        tx_mode = g.mode;
+        tx_ts_ms = std::chrono::duration_cast<std::chrono::milliseconds>(img_t - t0).count();
+        tx_sent = true;
+      }
     } else {
       tx_sent = false;  // 本帧没发，tx_seq 不涨，下一包与上一包的差就是漏掉的帧数
     }
@@ -812,27 +865,47 @@ int main(int argc, char * argv[])
       nav_rx_vx = rx.ever ? double(rx.vx) : 0.0;
       nav_rx_wz = rx.ever ? double(rx.wz) : 0.0;
     }
-    if (nav_link && ctl.nav_enable && serial_live) {
-      const auto cmd = nav_link->latest();
-      nav_age_ms = cmd.ever ? tools::delta_time(now, cmd.t) * 1e3 : -1.0;
-      const bool fresh = cmd.ever && nav_age_ms <= ctl.nav_timeout_ms;
-      uint8_t m = (fresh && cmd.mode != 0) ? cmd.mode : 0;
+    // 指令年龄 / 是否新鲜：两条分支共用同一份判定，避免两处逻辑漂移
+    const auto nav_cmd = nav_link ? nav_link->latest() : NavLink::Cmd{};
+    nav_age_ms = nav_cmd.ever ? tools::delta_time(now, nav_cmd.t) * 1e3 : -1.0;
+    const bool nav_fresh = nav_cmd.ever && nav_age_ms <= ctl.nav_timeout_ms;
 
+    if (merged) {
+      // ---- 5b-1. 合并模式：云台 + 导航同一个 38 B 包（'S','X'），一次 write
+      //
+      // 节拍统一由 nav_rate_hz 决定（默认 20 Hz），不用图像帧率：
+      // 没有新图像的那些拍，云台字段沿用 last_cmd。电控永远按最新帧执行，
+      // 重复下发同一份云台指令无副作用，但导航频率就不必被 15 fps 拖慢。
+      if (gimbal && serial_live && last_cmd_valid && now >= next_nav) {
+        next_nav = now + std::chrono::microseconds(int64_t(1e6 / std::max(1.0, ctl.nav_rate_hz)));
+        // nav_enable=false 时导航字段恒 0（停车），但云台照发：
+        // 这是"关导航"，不是"关串口"。
+        uint8_t m = (ctl.nav_enable && nav_fresh && nav_cmd.mode != 0) ? nav_cmd.mode : 0;
+        nav_vx_tx = m ? std::clamp(double(nav_cmd.vx), -ctl.nav_max_vx, ctl.nav_max_vx) : 0.0;
+        nav_wz_tx = m ? std::clamp(double(nav_cmd.wz), -ctl.nav_max_wz, ctl.nav_max_wz) : 0.0;
+        nav_mode_tx = int(m);
+        gimbal->send_combined(last_cmd, m, float(nav_vx_tx), float(nav_wz_tx));
+        combined_seq++;
+        tx_seq++;  // 合并帧同时就是云台帧，两个计数器一起涨
+        nav_tx_seq++;
+        tx_mode = last_cmd.mode;
+        tx_ts_ms = std::chrono::duration_cast<std::chrono::milliseconds>(img_t - t0).count();
+        tx_sent = true;
+        nav_sent = true;
+      }
+    } else if (nav_link && ctl.nav_enable && serial_live) {
+      // ---- 5b-2. 分离模式：独立的 13 B 导航帧，与云台帧各写各的
       if (now >= next_nav) {
         // 用"当前 + 一个周期"而不是累加，避免某一帧卡住后连续补发一串旧帧
         next_nav = now + std::chrono::microseconds(int64_t(1e6 / std::max(1.0, ctl.nav_rate_hz)));
-        nav_vx_tx = m ? std::clamp(double(cmd.vx), -ctl.nav_max_vx, ctl.nav_max_vx) : 0.0;
-        nav_wz_tx = m ? std::clamp(double(cmd.wz), -ctl.nav_max_wz, ctl.nav_max_wz) : 0.0;
+        uint8_t m = (nav_fresh && nav_cmd.mode != 0) ? nav_cmd.mode : 0;
+        nav_vx_tx = m ? std::clamp(double(nav_cmd.vx), -ctl.nav_max_vx, ctl.nav_max_vx) : 0.0;
+        nav_wz_tx = m ? std::clamp(double(nav_cmd.wz), -ctl.nav_max_wz, ctl.nav_max_wz) : 0.0;
         nav_mode_tx = int(m);
         gimbal->send_nav(m, float(nav_vx_tx), float(nav_wz_tx));
         nav_tx_seq++;
         nav_sent = true;
       }
-    } else {
-      nav_age_ms = nav_link ? (nav_link->latest().ever
-                                 ? tools::delta_time(now, nav_link->latest().t) * 1e3
-                                 : -1.0)
-                            : -1.0;
     }
 
     // ---- 6. 标注图（识别结果全部画出来）
@@ -1009,6 +1082,9 @@ int main(int argc, char * argv[])
     d["nav_rx_mode"] = nav_rx_mode;
     d["nav_rx_vx"] = nav_rx_vx;
     d["nav_rx_wz"] = nav_rx_wz;
+    // 帧模式记账：merged=1 表示云台与导航合成 38 B 'S','X' 一帧发
+    d["frame_merged"] = merged ? 1 : 0;
+    d["combined_seq"] = double(combined_seq);
 
     d["yolo_ms"] = tools::delta_time(t_yolo1, t_yolo0) * 1e3;
     d["loop_ms"] = loop_ms;
@@ -1030,10 +1106,11 @@ int main(int argc, char * argv[])
       last_log = now;
       tools::logger()->info(
         "[run] mode={} serial={} cam={} fps={:.0f} yolo={:.1f}ms target={} dist={:.2f}m rev={} "
-        "tx={}{} nav={}/m{} vx={:.2f} wz={:.2f} rx=m{} {:.2f}/{:.2f} {:.0f}ms",
+        "tx={}{} frame={} nav={}/m{} vx={:.2f} wz={:.2f} rx=m{} {:.2f}/{:.2f} {:.0f}ms",
         mode_i == 1 ? "AUTO_AIM" : "IDLE", serial_live ? "OK" : "SIM",
         got_frame ? "OK" : "NO-FRAME", fps, tools::delta_time(t_yolo1, t_yolo0) * 1e3,
         int(targets.size()), dist, auto_aim::tuning().revision, tx_seq, tx_sent ? "" : "(skip)",
+        merged ? "X38" : "SP29+SN13",
         nav_tx_seq, nav_mode_tx, nav_vx_tx, nav_wz_tx,
         nav_rx_mode, nav_rx_vx, nav_rx_wz, nav_age_ms);
     }

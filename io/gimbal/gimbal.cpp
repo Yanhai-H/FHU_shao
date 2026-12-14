@@ -196,6 +196,29 @@ void Gimbal::send_nav(uint8_t mode, float vx, float wz)
   }
 }
 
+void Gimbal::send_combined(const VisionToGimbal & g, uint8_t nav_mode, float vx, float wz)
+{
+  tx_van_data_.mode = g.mode;
+  tx_van_data_.yaw = g.yaw;
+  tx_van_data_.yaw_vel = g.yaw_vel;
+  tx_van_data_.yaw_acc = g.yaw_acc;
+  tx_van_data_.pitch = g.pitch;
+  tx_van_data_.pitch_vel = g.pitch_vel;
+  tx_van_data_.pitch_acc = g.pitch_acc;
+  tx_van_data_.nav_mode = nav_mode;
+  tx_van_data_.vx = vx;
+  tx_van_data_.wz = wz;
+  tx_van_data_.crc16 = tools::get_crc16(
+    reinterpret_cast<uint8_t *>(&tx_van_data_),
+    sizeof(tx_van_data_) - sizeof(tx_van_data_.crc16));
+
+  try {
+    serial_.write(reinterpret_cast<uint8_t *>(&tx_van_data_), sizeof(tx_van_data_));
+  } catch (const std::exception & e) {
+    warn_write_failed(e.what());
+  }
+}
+
 size_t Gimbal::read(uint8_t * buffer, size_t size)
 {
   try {

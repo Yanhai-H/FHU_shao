@@ -26,11 +26,16 @@ import time
 DOWN_FMT = "<2sB6fH"   # head[2] mode yaw yaw_vel yaw_acc pitch pitch_vel pitch_acc crc
 UP_FMT = "<2sB9fHH"    # head[2] mode q[4] yaw yaw_vel pitch pitch_vel bullet_speed count crc
 NAV_FMT = "<2sB2fH"    # head[2] mode vx wz crc  ← 独立的导航帧，帧头 'S','N'
+# 合并帧：云台 + 导航一次 write，38 B（省掉重复的 2B 帧头 + 2B CRC：29+13-4=38）
+VAN_FMT = "<2sB6fB2fH"  # head[2] gmode yaw yaw_vel yaw_acc pitch pitch_vel pitch_acc
+                        #         nav_mode vx wz crc
 DOWN_LEN = struct.calcsize(DOWN_FMT)   # 29
 UP_LEN = struct.calcsize(UP_FMT)       # 43
 NAV_LEN = struct.calcsize(NAV_FMT)     # 13
+VAN_LEN = struct.calcsize(VAN_FMT)     # 38
 HEAD = b"SP"
 NAV_HEAD = b"SN"
+VAN_HEAD = b"SX"       # 合并帧帧头，与 SP/SN 区分开
 
 MODES = {0: "IDLE 空闲", 1: "AUTO_AIM 自瞄", 2: "SMALL_BUFF 小符", 3: "BIG_BUFF 大符"}
 NAV_MODES = {0: "停车", 1: "正常", 2: "急停"}
@@ -122,29 +127,81 @@ def decode_nav(buf):
     return {"mode": mode, "mode_str": NAV_MODES.get(mode, "?"), "vx": vx, "wz": wz}
 
 
+# --------------------------------------------------------------------- 合并帧（38B）
+def encode_combined(gmode, yaw, yaw_vel, yaw_acc, pitch, pitch_vel, pitch_acc,
+                    nav_mode, vx, wz):
+    """云台 + 导航合成一帧（38 B，'S','X'），对应一次 write。
+
+    与 encode_vision + encode_nav 的字段值完全等价，只是共用一个帧头和一份 CRC。
+    云台 6 个 float 的偏移（3/7/11/15/19/23）与 29 B 帧完全相同，电控改起来
+    只需要换长度常量和挪导航字段，不用重新倒字段。
+    """
+    body = struct.pack("<2sB6fB2f", VAN_HEAD, gmode & 0xFF,
+                       yaw, yaw_vel, yaw_acc, pitch, pitch_vel, pitch_acc,
+                       nav_mode & 0xFF, vx, wz)
+    return body + struct.pack("<H", crc16(body))
+
+
+def decode_combined(buf):
+    """buf 恰好 38 字节；CRC 不对返回 None。"""
+    if len(buf) != VAN_LEN or buf[:2] != VAN_HEAD:
+        return None
+    crc = struct.unpack_from("<H", buf, VAN_LEN - 2)[0]
+    if crc16(buf[:VAN_LEN - 2]) != crc:
+        return None
+    (_, gmode, yaw, yaw_vel, yaw_acc, pitch, pitch_vel, pitch_acc,
+     nav_mode, vx, wz) = struct.unpack(VAN_FMT[:-1], buf[:VAN_LEN - 2])
+    return {"gimbal_mode": gmode, "mode_str": MODES.get(gmode, "?"),
+            "yaw": yaw, "yaw_vel": yaw_vel, "yaw_acc": yaw_acc,
+            "pitch": pitch, "pitch_vel": pitch_vel, "pitch_acc": pitch_acc,
+            "nav_mode": nav_mode, "nav_mode_str": NAV_MODES.get(nav_mode, "?"),
+            "vx": vx, "wz": wz}
+
+
 # --------------------------------------------------------------------- 自同步解析
 class Parser:
-    """字节流 → 帧。丢半包会永久错位，所以 CRC 失败只滑 1 字节重找帧头。"""
+    """字节流 → 帧。
+
+    三种帧靠**前两字节**分流，不靠"固定长度切"：
+        'S','P' + dirn=up   → 43 B 上报帧
+        'S','P' + dirn=down → 29 B 云台帧
+        'S','N'             → 13 B 导航帧
+        'S','X'             → 38 B 合并帧
+    CRC 失败只滑 1 字节重找帧头（丢整帧会永久错位）。
+    """
+
+    _UP = {HEAD: (UP_LEN, decode_gimbal)}
+    _DOWN = {
+        HEAD: (DOWN_LEN, decode_vision),
+        NAV_HEAD: (NAV_LEN, decode_nav),
+        VAN_HEAD: (VAN_LEN, decode_combined),
+    }
 
     def __init__(self):
         self.buf = bytearray()
 
     def feed(self, chunk, dirn="up"):
         self.buf += chunk
+        table = self._UP if dirn == "up" else self._DOWN
         out = []
-        n = UP_LEN if dirn == "up" else DOWN_LEN
-        dec = decode_gimbal if dirn == "up" else decode_vision
         while True:
-            i = self.buf.find(HEAD)
-            if i < 0:
-                self.buf.clear()
+            best_i, best = -1, None
+            for head in table:
+                i = self.buf.find(head)
+                if i >= 0 and (best_i < 0 or i < best_i):
+                    best_i, best = i, head
+            if best_i < 0:
+                # 一个帧头都没有：保留最后 1 字节，它可能是被切开的 'S'，
+                # 后面那个 chunk 会带来 'P'/'N'/'X'。全清会丢掉下一帧的开头。
+                if len(self.buf) > 1:
+                    del self.buf[:-1]
                 break
-            if i:
-                del self.buf[:i]
+            if best_i:
+                del self.buf[:best_i]
+            n, dec = table[best]
             if len(self.buf) < n:
                 break
-            frame = bytes(self.buf[:n])
-            got = dec(frame)
+            got = dec(bytes(self.buf[:n]))
             if got is None:
                 del self.buf[0]          # 假帧头，滑 1 字节
                 continue
@@ -191,6 +248,38 @@ def selftest():
     bad[2] ^= 0xFF
     chk(decode_nav(bytes(bad)) is None, "导航帧 CRC 坏帧被拒")
     chk(decode_nav(encode_nav(0, 0.0, 0.0))["mode_str"] == "停车", "mode=0 就是停车")
+
+    print("合并帧（38 B，'S','X'）：云台 + 导航一次 write")
+    c = encode_combined(1, 0.350, 0.0, 0.0, 0.120, 0.0, 0.0, 1, 0.375, 0.479)
+    chk(len(c) == 38, "合并帧 %d 字节" % len(c))
+    chk(c[:2] == b"SX", "帧头 'S','X'（53 58），不与 SP/SN 冲突")
+    chk(struct.unpack_from("<B", c, 2)[0] == 1, "云台 mode 偏移 2")
+    chk(abs(struct.unpack_from("<f", c, 3)[0] - 0.350) < 1e-6, "yaw 偏移 3（与 29 B 帧相同）")
+    chk(abs(struct.unpack_from("<f", c, 15)[0] - 0.120) < 1e-6, "pitch 偏移 15（与 29 B 帧相同）")
+    chk(struct.unpack_from("<B", c, 27)[0] == 1, "导航 mode 偏移 27")
+    chk(abs(struct.unpack_from("<f", c, 28)[0] - 0.375) < 1e-6, "vx 偏移 28")
+    chk(abs(struct.unpack_from("<f", c, 32)[0] - 0.479) < 1e-6, "wz 偏移 32")
+    chk(struct.unpack_from("<H", c, 36)[0] == crc16(c[:36]), "CRC 落在 36..37")
+    chk(decode_combined(c)["nav_mode_str"] == "正常", "合并帧往返一致")
+    # 云台 6 个 float 必须与老 29 B 帧**逐字节相同**：这样电控迁移时字段不用倒
+    old = encode_vision(True, False, 0.350, 0.0, 0.0, 0.120, 0.0, 0.0)
+    chk(c[2:27] == old[2:27], "云台段（mode + 6×f32）与 29 B 帧逐字节一致")
+    badc = bytearray(c)
+    badc[20] ^= 0xFF
+    chk(decode_combined(bytes(badc)) is None, "合并帧 CRC 坏帧被拒")
+
+    print("混合字节流解析（三种帧同一 read 里到达）")
+    pm = Parser()
+    got = pm.feed(c + old + n + b"\x53\x58" + b"\x00" * 10, dirn="down")
+    chk(len(got) == 3, "38 + 29 + 13 三种帧都解出来（得到 %d 帧）" % len(got))
+    chk(got and "nav_mode" in got[0], "第 1 帧识别为合并帧")
+    chk(len(pm.buf) == 12, "末尾的半帧留在缓冲里等下一次（剩 %d 字节）" % len(pm.buf))
+    # 关键回归：帧头被 chunk 边界切开时不能丢。老实现 find() 返回 -1 就 clear()，
+    # 把结尾那个孤立的 'S' 也一起扔了，下一帧永久丢。
+    p2 = Parser()
+    got3 = p2.feed(old[:1], dirn="down")       # 只到一个 'S'
+    got4 = p2.feed(old[1:], dirn="down")       # 再来剩下的 28 字节
+    chk(got3 == [] and len(got4) == 1, "被切开的 'S' | 'P' 能补齐（不丢帧）")
     return 1 if fails else 0
 
 

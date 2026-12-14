@@ -1,0 +1,20 @@
+const fs = require("fs");
+const src = fs.readFileSync(__dirname + "/../debug_console.html", "utf8");
+const blocks = [...src.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+const kernel = blocks.find(b => b.includes("module.exports"));
+const mod = { exports: {} };
+new Function("module", "exports", kernel)(mod, mod.exports);
+const K = mod.exports;
+const van = K.makeCombined(1, 0.350, 0, 0, 0.120, 0, 0, 1, 0.375, 0.479);
+const down = K.makeDown(1, 0, 0, 0, -0.2, 0, 0);
+const nav = K.makeNav(1, 0.40, 0);
+console.log("van", van.length, "down", down.length, "nav", nav.length);
+console.log("nav hex", K.hexBytes(nav));
+const stream = new Uint8Array([...van, ...down, ...nav]);
+console.log("stream len", stream.length, "nav at", stream.indexOf ? "" : "");
+let idx = -1;
+for (let i = 0; i + 1 < stream.length; i++) if (stream[i] === 0x53 && stream[i+1] === 0x4E) { idx = i; break; }
+console.log("53 4E 位置", idx, "剩余", stream.length - idx);
+const pn = new K.Parser(K.NAV_LEN, K.decodeNavFrame, K.NAV_HEAD);
+const got = pn.feed(stream);
+console.log("nav 帧数", got.length, "bad", pn.bad, "buf 余", pn.buf.length);
