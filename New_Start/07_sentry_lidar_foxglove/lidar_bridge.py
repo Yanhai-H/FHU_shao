@@ -167,6 +167,11 @@ class LidarPublisher:
         self.nav_out_why = "未启动"
         self.nav_out_vx = 0.0
         self.nav_out_wz = 0.0
+        # 手动点动通道：(vx, wz, 到期 monotonic 时刻)。绕过规划器，给台架试底盘/
+        # 电控联调用；带死区超时，停发就自动停车。
+        self.manual = None
+        self.manual_seq = 0
+        self._manual_timeout_logged = False
 
     # ---------------------------------------------------------------- 生命周期
     def start(self):
@@ -203,6 +208,30 @@ class LidarPublisher:
         except (ValueError, TypeError):
             print("[nav] 目标 JSON 解析失败:", text, flush=True)
             return False
+        # ---- 手动直发速度（不走规划器）------------------------------------
+        # {"vx":0.30,"wz":-0.20}            一次性点动，默认 300 ms 后自动停车
+        # {"vx":0.30,"wz":0,"ttl_ms":1000}  自定义保活时长（上限 3000 ms）
+        # {"stop":true}                     立刻停手动通道
+        # 为什么要 ttl：这是"丢掉最后一条停止指令"的兜底。持续发就用持续发的
+        # 方式（循环每 100 ms 发一次），不要靠一条大 ttl 走一路。
+        if "vx" in j or "wz" in j:
+            try:
+                vx = float(j.get("vx", 0.0))
+                wz = float(j.get("wz", 0.0))
+                ttl_ms = min(max(float(j.get("ttl_ms", 300.0)), 50.0), 3000.0)
+            except (TypeError, ValueError):
+                print("[nav] 手动速度需要数值 vx/wz:", text, flush=True)
+                return False
+            self.manual = (vx, wz, time.monotonic() + ttl_ms / 1e3)
+            self.manual_seq += 1
+            self._manual_timeout_logged = False
+            print("[nav] 手动速度 vx=%+.2f m/s wz=%+.2f rad/s（%.0f ms 后自动停车）"
+                  % (vx, wz, ttl_ms), flush=True)
+            return True
+        if j.get("stop"):
+            self.manual = None
+            print("[nav] 手动速度已停（车速按 mode=0 停，目标点未清）", flush=True)
+            return True
         if j.get("clear"):
             self.nav.clear()
             print("[nav] 目标已清除", flush=True)
@@ -224,9 +253,24 @@ class LidarPublisher:
         """算出这一拍要下发的 (mode, vx, wz, 说明)。
 
         安全优先：
+          * 手动点动有最高优先级，但只在 ttl 内有效（台架试底盘用，不需要地图）；
           * 没目标 / 没雷达 / 已到达 → mode=0（停车），不靠"上次的速度"继续走；
           * 有目标才 mode=1，并在视觉侧再限幅一次（电控那边还有自己的限幅）。
         """
+        # 手动点动优先：不经规划器，也不要求有地图/路径（台架就是要"没地图也能动"）。
+        # 超时立刻失效，随后按下面的常规逻辑（有目标继续导航，没目标停车）。
+        if self.manual is not None:
+            mvx, mwz, t_end = self.manual
+            left = t_end - time.monotonic()
+            if left > 0:
+                return (1,
+                        float(np.clip(mvx, -self.o.nav_max_vx, self.o.nav_max_vx)),
+                        float(np.clip(mwz, -self.o.nav_max_wz, self.o.nav_max_wz)),
+                        "手动 剩%.1fs" % left)
+            self.manual = None
+            if not self._manual_timeout_logged:
+                print("[nav] 手动速度超时 → 自动停车", flush=True)
+                self._manual_timeout_logged = True
         if self.receiver is None:
             return 0, 0.0, 0.0, "无雷达"
         if self.nav.goal is None:
@@ -451,6 +495,11 @@ class LidarPublisher:
             "nav_tx_hz": round(float(self.nav_out_hz), 1),
             "nav_tx_seq": self.nav_out_seq,
             "nav_why": self.nav_out_why,
+            # 手动点动通道状态：1 = 正在执行手动速度，left_ms = 还能持续多久
+            "nav_manual": 1 if self.manual is not None else 0,
+            "nav_manual_seq": self.manual_seq,
+            "nav_manual_left_ms": (round((self.manual[2] - time.monotonic()) * 1e3, 0)
+                                   if self.manual is not None else 0),
         }, ts_ns=int(stamp) if stamp else time.time_ns())
 
 

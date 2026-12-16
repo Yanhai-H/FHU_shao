@@ -832,6 +832,10 @@ def main():
         ("/map/cells", "foxglove.PointCloud", lidar_bridge.POINT_SCHEMA),
         ("/map/image", "foxglove.CompressedImage", IMAGE_SCHEMA),
         ("/nav/scene", "foxglove.SceneUpdate", None),
+        # /nav/status 本身没 schema（纯 JSON），但必须在预注册里：否则它要等第一帧
+        # 状态发布才存在，客户端若在之前连上（如 go.py 定点工具），advertise 里
+        # 找不到它 → 订阅不上 → "连上了却什么都收不到"。
+        ("/nav/status", "", None),
     )
     # 功能7 的数值通道（Plot / Indicator 用，不需要 schema）
     for _t in ("/lidar/pts", "/lidar/matched", "/lidar/icp_iters", "/lidar/icp_ms",

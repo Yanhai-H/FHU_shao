@@ -1,5 +1,11 @@
 # 同济大学SuperPower战队25赛季自瞄算法开源
 
+
+ros2 run camera_calibration cameracalibrator --size 11x8 --square 0.015 image:=/image_raw  camera:=/camera --no-service-check
+
+
+
+
 ## 本项目亮点
 - 无ROS依赖*，新同学无需学习ROS相关知识就能上手自瞄。
 - 完整工作流，包含开发、编译、调试、部署全流程。

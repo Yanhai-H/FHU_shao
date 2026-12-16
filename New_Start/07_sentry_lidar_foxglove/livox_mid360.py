@@ -66,13 +66,21 @@ def ack(packet, seq, cmd):
 
 
 def point_packet(packet):
-    """校验点云包并返回 int32 mm 坐标 (N,3)；不是点云包返回 None。"""
+    """校验点云包并返回 int32 mm 坐标 (N,3)；不是点云包返回 None。
+
+    注意：本机这台 Mid-360S（SN 47MDL9Q0020043）**不回填 crc32 字段**，
+    packet[24:28] 恒为 0。老代码无条件比对 `crc32(pkt[28:]) == stored`，
+    于是每一个包都被判成坏包丢掉 —— 现象就是"雷达在发、接口统计有流量、
+    但 packets 恒 0、8 秒后报点云超时"。所以只有**设备真的填了非零 CRC**
+    才做校验；填 0 视为该固件未启用点云 CRC。
+    """
     if len(packet) < 36 or packet[0] != 0 or packet[10] != 1:
         return None
     length, _, count = struct.unpack_from("<HHH", packet, 1)
     if length != len(packet) or length != 36 + count * XYZ.itemsize or not count:
         return None
-    if zlib.crc32(packet[28:]) != struct.unpack_from("<I", packet, 24)[0]:
+    stored = struct.unpack_from("<I", packet, 24)[0]
+    if stored and zlib.crc32(packet[28:]) != stored:
         return None
     return np.frombuffer(packet, XYZ, count, 36)["xyz"]
 
@@ -183,6 +191,7 @@ class Receiver(threading.Thread):
             probes = []
             last_probe = last_config = frame_time = last_valid = 0
             chunks, chunks3 = [], []
+            raw_in_frame = 0
             stamp_ns = 0
             while not self.stop_event.is_set():
                 now = time.monotonic()
@@ -210,8 +219,13 @@ class Receiver(threading.Thread):
                     if sock is discovery and not device and addr[1] == DISCOVERY_PORT:
                         for probe in probes:
                             info = ack(packet, probe, 0)
-                            if not info or len(info) < 24 or info[:2] != bytes([0, 35]):
+                            if not info or len(info) < 24:
                                 continue
+                            # payload 头两个字节是 dev_type（实测 Mid-360S = 00 09）。
+                            # 老代码写死 bytes([0, 35])，对 Mid-360S 永远不等 →
+                            # 雷达明明回了包却被当垃圾丢掉，现象是"线接好了但一直未发现雷达"。
+                            # 所以这里只记录、不拦截，身份靠"应答里的 IP == 源 IP"判。
+                            dev_type = (info[0] << 8) | info[1]
                             ip = socket.inet_ntoa(info[18:22])
                             if ip != addr[0] or (self.lidar and self.lidar != ip):
                                 continue
@@ -221,7 +235,8 @@ class Receiver(threading.Thread):
                             device = (ip, struct.unpack_from("<H", info, 22)[0])
                             last_valid = now
                             self.generation += 1
-                            self.status = "发现 %s，等待点云" % ip
+                            sn = info[2:17].split(b"\x00")[0].decode("ascii", "replace")
+                            self.status = "发现 %s（SN %s，dev_type=%d），等待点云" % (ip, sn, dev_type)
                             break
                     elif sock is control and device == addr:
                         reply = ack(packet, config_seq, 0x100)
@@ -237,6 +252,7 @@ class Receiver(threading.Thread):
                         # 只留安装高度带内的点，排除地面与天花板
                         keep = (cloud[:, 2] >= 1000 * self.z_min) & (cloud[:, 2] <= 1000 * self.z_max)
                         kept = cloud[keep]
+                        raw_in_frame += len(cloud)      # 过滤前点数，成帧时一并报出去
                         if len(kept):
                             chunks.append(kept[:, :2])
                             chunks3.append(kept)
@@ -246,8 +262,10 @@ class Receiver(threading.Thread):
                                     if chunks3 else np.empty((0, 3), np.float32))
                             pts2 = pts3[:, :2].astype(np.float32) if len(pts3) else \
                                 np.empty((0, 2), np.float32)
+                            raw_n = raw_in_frame
                             chunks.clear()
                             chunks3.clear()
+                            raw_in_frame = 0
                             frame_time = now
                             self.status = "点云在线 · %s" % device[0]
                             try:
@@ -259,7 +277,7 @@ class Receiver(threading.Thread):
                                 "stamp_ns": stamp_ns,
                                 "pts2d": pts2,
                                 "pts3d": pts3,
-                                "raw_n": len(pts3),
+                                "raw_n": raw_n,      # 过滤前，真实值
                             })
 
     def stop(self):

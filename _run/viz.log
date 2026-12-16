@@ -1,10 +1,10 @@
 /usr/lib/python3/dist-packages/scipy/__init__.py:146: UserWarning: A NumPy version >=1.17.3 and <1.25.0 is required for this version of SciPy (detected version 1.26.4
   warnings.warn(f"A NumPy version >={np_minversion} and <{np_maxversion}"
-[v7] 通道描述：/sentry/raw=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate，/lidar/points=foxglove.PointCloud(+schema 701B)，/map/cells=foxglove.PointCloud(+schema 701B)，/map/image=foxglove.CompressedImage(+schema 236B)，/nav/scene=foxglove.SceneUpdate
+[v7] 通道描述：/sentry/raw=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate，/lidar/points=foxglove.PointCloud(+schema 701B)，/map/cells=foxglove.PointCloud(+schema 701B)，/map/image=foxglove.CompressedImage(+schema 236B)，/nav/scene=foxglove.SceneUpdate，/nav/status=(空)
 [v7] Foxglove WebSocket: ws://127.0.0.1:8765
 [lidar] 已启动探测（z 带 -0.25~0.65 m，净空 0.28 m）
-[nav] 目标端口 UDP 9876 已开（{"x":..,"y":..} 或 {"clear":true}）
 [nav] 速度指令 → UDP 127.0.0.1:9877，20 Hz（上限 vx 0.80 m/s，wz 1.50 rad/s）
+[nav] 目标端口 UDP 9876 已开（{"x":..,"y":..} 或 {"clear":true}）
 [v7] UDP 9870 已绑定（plot）
 [v7] UDP 9874 已绑定（raw）
 [v7] 就绪：Foxglove 打开 ws://127.0.0.1:8765
@@ -12,127 +12,78 @@
 [v7] 控制文件: /home/feihu/sp_vision_25/_run/control.json（Publish 面板发 /tuning 即可热调参）
 [v7] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
 [v7] UDP 9875 已绑定（ann）
-[v7] + 客户端 127.0.0.1:52598（共 1）
+[v7] 统计: plot=533 img=134/134 客户端=0 通道=63 图像订阅=0
+[v7] 统计: plot=1118 img=273/273 客户端=0 通道=63 图像订阅=0
+[v7] + 客户端 127.0.0.1:44564（共 1）
 [v7]   127.0.0.1 订阅 1 路（新增 1）：/nav/status
 [v7]   127.0.0.1 订阅 2 路（新增 1）：/sentry/raw
-[v7]   127.0.0.1 订阅 3 路（新增 1）：/lidar/online
-[v7]   127.0.0.1 订阅 4 路（新增 1）：/sentry/mode
-[v7]   127.0.0.1 订阅 5 路（新增 1）：/sentry/camera_ok
-[v7]   127.0.0.1 订阅 6 路（新增 1）：/sentry/serial_ok
-[v7]   127.0.0.1 订阅 7 路（新增 1）：/sentry/target_lock
-[v7]   127.0.0.1 订阅 8 路（新增 1）：/sentry/cmd_fire
-[v7]   127.0.0.1 订阅 9 路（新增 1）：/lidar/hz
-[v7]   127.0.0.1 订阅 10 路（新增 1）：/lidar/pts
-[v7]   127.0.0.1 订阅 11 路（新增 1）：/lidar/matched
-[v7]   127.0.0.1 订阅 12 路（新增 1）：/lidar/icp_res
-[v7]   127.0.0.1 订阅 13 路（新增 1）：/slam/x
-[v7]   127.0.0.1 订阅 14 路（新增 1）：/slam/y
-[v7]   127.0.0.1 订阅 15 路（新增 1）：/slam/yaw_deg
-[v7]   127.0.0.1 订阅 16 路（新增 1）：/slam/step_m
-[v7]   127.0.0.1 订阅 17 路（新增 1）：/nav/dist_m
-[v7]   127.0.0.1 订阅 18 路（新增 1）：/nav/path_m
-[v7]   127.0.0.1 订阅 19 路（新增 1）：/nav/vx
-[v7]   127.0.0.1 订阅 20 路（新增 1）：/nav/w
-[v7]   127.0.0.1 订阅 21 路（新增 1）：/sentry/err_yaw_deg
-[v7]   127.0.0.1 订阅 22 路（新增 1）：/sentry/err_pitch_deg
-[v7]   127.0.0.1 订阅 23 路（新增 1）：/sentry/cmd_yaw_deg
-[v7]   127.0.0.1 订阅 24 路（新增 1）：/sentry/gimbal_yaw_deg
-[v7]   127.0.0.1 订阅 25 路（新增 1）：/sentry/fps
-[v7]   127.0.0.1 订阅 26 路（新增 1）：/sentry/yolo_ms
-[v7]   127.0.0.1 订阅 27 路（新增 1）：/sentry/loop_ms
-[v7]   127.0.0.1 订阅 28 路（新增 1）：/sentry/tx_age_ms
-[v7]   127.0.0.1 订阅 29 路（新增 1）：/sentry/frame_id
-[v7]   127.0.0.1 订阅 30 路（新增 1）：/sentry/tx_seq
-[v7]   127.0.0.1 订阅 31 路（新增 1）：/sentry/rx_hz
-[v7]   127.0.0.1 订阅 32 路（新增 1）：/tf
-[v7]   127.0.0.1 订阅 33 路（新增 1）：/camera/annotated
-Exception in thread Thread-2 (udp_reader):
-[v7]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
-Traceback (most recent call last):
-  File "/usr/lib/python3.10/threading.py", line 1016, in _bootstrap_inner
-[v7]   127.0.0.1 订阅 34 路（新增 1）：/camera/calib
-[v7]   127.0.0.1 订阅 35 路（新增 1）：/camera/pose
+[v7]   127.0.0.1 订阅 3 路（新增 1）：/sentry/camera_ok
+[v7]   127.0.0.1 订阅 4 路（新增 1）：/sentry/serial_ok
+[v7]   127.0.0.1 订阅 5 路（新增 1）：/sentry/target_lock
+[v7]   127.0.0.1 订阅 6 路（新增 1）：/lidar/hz
+[v7]   127.0.0.1 订阅 7 路（新增 1）：/lidar/pts
+[v7]   127.0.0.1 订阅 8 路（新增 1）：/lidar/matched
+[v7]   127.0.0.1 订阅 9 路（新增 1）：/lidar/icp_res
+[v7]   127.0.0.1 订阅 10 路（新增 1）：/slam/x
+[v7]   127.0.0.1 订阅 11 路（新增 1）：/slam/y
+[v7]   127.0.0.1 订阅 12 路（新增 1）：/slam/yaw_deg
+[v7]   127.0.0.1 订阅 13 路（新增 1）：/slam/step_m
+[v7]   127.0.0.1 订阅 14 路（新增 1）：/nav/dist_m
+[v7]   127.0.0.1 订阅 15 路（新增 1）：/nav/path_m
+[v7]   127.0.0.1 订阅 16 路（新增 1）：/nav/vx
+[v7]   127.0.0.1 订阅 17 路（新增 1）：/nav/w
+[v7]   127.0.0.1 订阅 18 路（新增 1）：/sentry/nav_vx
+[v7]   127.0.0.1 订阅 19 路（新增 1）：/sentry/nav_wz
+[v7]   127.0.0.1 订阅 20 路（新增 1）：/sentry/nav_rx_vx
+[v7]   127.0.0.1 订阅 21 路（新增 1）：/sentry/nav_rx_wz
+[v7]   127.0.0.1 订阅 22 路（新增 1）：/sentry/err_yaw_deg
+[v7]   127.0.0.1 订阅 23 路（新增 1）：/sentry/err_pitch_deg
+[v7]   127.0.0.1 订阅 24 路（新增 1）：/sentry/cmd_yaw_deg
+[v7]   127.0.0.1 订阅 25 路（新增 1）：/sentry/gimbal_yaw_deg
+[v7]   127.0.0.1 订阅 26 路（新增 1）：/sentry/fps
+[v7]   127.0.0.1 订阅 27 路（新增 1）：/sentry/yolo_ms
+[v7]   127.0.0.1 订阅 28 路（新增 1）：/sentry/loop_ms
+[v7]   127.0.0.1 订阅 29 路（新增 1）：/sentry/tx_age_ms
+[v7]   127.0.0.1 订阅 30 路（新增 1）：/sentry/frame_id
+[v7]   127.0.0.1 订阅 31 路（新增 1）：/sentry/tx_seq
+[v7]   127.0.0.1 订阅 32 路（新增 1）：/sentry/rx_hz
+[v7]   127.0.0.1 订阅 33 路（新增 1）：/tf
+[v7] 统计: plot=1692 img=410/410 客户端=1 通道=63 图像订阅=0
+[v7]   127.0.0.1 订阅 34 路（新增 1）：/map/image
+[v7]   127.0.0.1 订阅 35 路（新增 1）：/nav/scene
 [v7]   127.0.0.1 订阅 36 路（新增 1）：/camera/raw
 [v7]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
-[v7]   127.0.0.1 订阅 37 路（新增 1）：/lidar/points
-    self.run()
-  File "/usr/lib/python3.10/threading.py", line 953, in run
-[v7]   127.0.0.1 订阅 38 路（新增 1）：/map/cells
-    self._target(*self._args, **self._kwargs)
-[v7]   127.0.0.1 订阅 39 路（新增 1）：/map/image
-  File "/home/feihu/sp_vision_25/New_Start/07_sentry_lidar_foxglove/foxglove_sentry.py", line 754, in udp_reader
-[v7]   127.0.0.1 订阅 40 路（新增 1）：/nav/scene
-[v7]   127.0.0.1 订阅 41 路（新增 1）：/scene
-    hub_bridge.on_plot(json.loads(data), time.time_ns())
-  File "/home/feihu/sp_vision_25/New_Start/07_sentry_lidar_foxglove/foxglove_sentry.py", line 636, in on_plot
-    self.hub.push(topic, j[key], ts)
-  File "/home/feihu/sp_vision_25/New_Start/07_sentry_lidar_foxglove/foxglove_sentry.py", line 310, in push
-    self.publish(topic, {"data": value}, ts_ns)
-  File "/home/feihu/sp_vision_25/New_Start/07_sentry_lidar_foxglove/foxglove_sentry.py", line 305, in publish
-    for sid, cid in c.subs.items():
-RuntimeError: dictionary changed size during iteration
-[v7] 统计: plot=409 img=132/132 客户端=1 通道=63 图像订阅=2
-[v7] 图像正常：已发 382 帧、界面订阅 2 路；若还是看不到，就是面板太小/被折叠，或客户端解码报错（贴这段日志）
-[v7] 统计: plot=409 img=268/268 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=404/404 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=542/542 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=679/679 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=817/817 客户端=1 通道=63 图像订阅=2
-[v7]   127.0.0.1 订阅 1 路（新增 1）：/nav/status
-[v7]   127.0.0.1 订阅 2 路（新增 1）：/sentry/raw
-[v7]   127.0.0.1 订阅 3 路（新增 1）：/lidar/online
-[v7]   127.0.0.1 订阅 4 路（新增 1）：/sentry/mode
-[v7]   127.0.0.1 订阅 5 路（新增 1）：/sentry/camera_ok
-[v7]   127.0.0.1 订阅 6 路（新增 1）：/sentry/serial_ok
-[v7]   127.0.0.1 订阅 7 路（新增 1）：/sentry/target_lock
-[v7]   127.0.0.1 订阅 8 路（新增 1）：/sentry/cmd_fire
-[v7]   127.0.0.1 订阅 9 路（新增 1）：/lidar/points
-[v7]   127.0.0.1 订阅 10 路（新增 1）：/map/cells
-[v7]   127.0.0.1 订阅 11 路（新增 1）：/nav/scene
-[v7]   127.0.0.1 订阅 12 路（新增 1）：/scene
-[v7]   127.0.0.1 订阅 13 路（新增 1）：/camera/annotated
-[v7]   127.0.0.1 订阅 14 路（新增 1）：/lidar/hz
-[v7]   127.0.0.1 订阅 15 路（新增 1）：/lidar/pts
-[v7]   127.0.0.1 订阅 16 路（新增 1）：/lidar/matched
-[v7]   127.0.0.1 订阅 17 路（新增 1）：/lidar/icp_res
-[v7]   127.0.0.1 订阅 18 路（新增 1）：/slam/x
-[v7]   127.0.0.1 订阅 19 路（新增 1）：/slam/y
-[v7]   127.0.0.1 订阅 20 路（新增 1）：/slam/yaw_deg
-[v7]   127.0.0.1 订阅 21 路（新增 1）：/slam/step_m
-[v7]   127.0.0.1 订阅 22 路（新增 1）：/nav/dist_m
-[v7]   127.0.0.1 订阅 23 路（新增 1）：/nav/path_m
-[v7]   127.0.0.1 订阅 24 路（新增 1）：/nav/vx
-[v7]   127.0.0.1 订阅 25 路（新增 1）：/nav/w
-[v7]   127.0.0.1 订阅 26 路（新增 1）：/sentry/nav_vx
-[v7]   127.0.0.1 订阅 27 路（新增 1）：/sentry/nav_wz
-[v7]   127.0.0.1 订阅 28 路（新增 1）：/sentry/nav_rx_vx
-[v7]   127.0.0.1 订阅 29 路（新增 1）：/sentry/nav_rx_wz
-[v7]   127.0.0.1 订阅 30 路（新增 1）：/sentry/err_yaw_deg
-[v7]   127.0.0.1 订阅 31 路（新增 1）：/sentry/err_pitch_deg
-[v7]   127.0.0.1 订阅 32 路（新增 1）：/sentry/cmd_yaw_deg
-[v7]   127.0.0.1 订阅 33 路（新增 1）：/sentry/gimbal_yaw_deg
-[v7]   127.0.0.1 订阅 34 路（新增 1）：/sentry/fps
-[v7]   127.0.0.1 订阅 35 路（新增 1）：/sentry/yolo_ms
-[v7]   127.0.0.1 订阅 36 路（新增 1）：/sentry/loop_ms
-[v7]   127.0.0.1 订阅 37 路（新增 1）：/sentry/tx_age_ms
-[v7]   127.0.0.1 订阅 38 路（新增 1）：/sentry/frame_id
-[v7]   127.0.0.1 订阅 39 路（新增 1）：/sentry/tx_seq
-[v7]   127.0.0.1 订阅 40 路（新增 1）：/sentry/rx_hz
-[v7]   127.0.0.1 订阅 41 路（新增 1）：/tf
-[v7]   127.0.0.1 订阅 42 路（新增 1）：/map/image
-[v7]   127.0.0.1 订阅 43 路（新增 1）：/camera/raw
-[v7] 统计: plot=409 img=954/954 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=1089/1089 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=1226/1226 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=1364/1364 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=1503/1503 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=1643/1642 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=1781/1781 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=1918/1918 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=2029/2027 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=2166/2164 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=2306/2304 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=2443/2441 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=2580/2578 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=2717/2715 客户端=1 通道=63 图像订阅=2
-[v7] 统计: plot=409 img=2854/2852 客户端=1 通道=63 图像订阅=2
+[v7]   127.0.0.1 订阅 37 路（新增 1）：/camera/annotated
+[v7]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
+[v7]   127.0.0.1 订阅 38 路（新增 1）：/camera/calib
+[v7]   127.0.0.1 订阅 39 路（新增 1）：/camera/pose
+[v7]   127.0.0.1 订阅 40 路（新增 1）：/lidar/points
+[v7]   127.0.0.1 订阅 41 路（新增 1）：/map/cells
+[v7] 图像正常：已发 1000 帧、界面订阅 2 路；若还是看不到，就是面板太小/被折叠，或客户端解码报错（贴这段日志）
+[v7] 统计: plot=2262 img=547/547 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=2852 img=684/684 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=3431 img=821/821 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=4006 img=957/957 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=4576 img=1094/1094 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=5149 img=1231/1231 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=5727 img=1367/1367 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=6302 img=1504/1504 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=6839 img=1641/1641 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=7357 img=1777/1777 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=7895 img=1913/1913 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=8459 img=2050/2050 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=8995 img=2187/2186 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=9553 img=2324/2324 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=10114 img=2461/2461 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=10663 img=2598/2598 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=11214 img=2736/2736 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=11777 img=2874/2874 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=12326 img=3013/3012 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=12877 img=3150/3150 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=13443 img=3287/3287 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=14007 img=3424/3424 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=14565 img=3561/3561 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=15124 img=3698/3698 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=15688 img=3836/3836 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=16255 img=3974/3974 客户端=1 通道=63 图像订阅=2
+[v7] 统计: plot=16820 img=4110/4110 客户端=1 通道=63 图像订阅=2

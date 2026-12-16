@@ -16,8 +16,10 @@
 """
 import base64
 import math
+import struct
 import sys
 import time
+import zlib
 
 import numpy as np
 
@@ -253,8 +255,81 @@ def main():
           "限幅到 vx=%.2f wz=%.2f（why=%s）" % (vx, wz, why))
     pub.nav.dist = 0.2
     check(pub._nav_command()[0] == 0, "到达 0.2 m → 停车")
+
+    # ---- 手动点动通道：不经规划器，无雷达/无地图也能走（台架试底盘用）----
+    pub.receiver = None
+    pub.nav.goal = None
+    check(pub.set_goal_text('{"vx":0.30,"wz":-0.20,"ttl_ms":300}'), "手动速度指令被接受")
+    mode, vx, wz, why = pub._nav_command()
+    check(mode == 1 and abs(vx - 0.30) < 1e-6 and abs(wz + 0.20) < 1e-6,
+          "无雷达无地图也能手动走（vx=%.2f wz=%.2f，why=%s）" % (vx, wz, why))
+    pub.set_goal_text('{"vx":9,"wz":-9}')
+    mode, vx, wz, _ = pub._nav_command()
+    check(mode == 1 and abs(vx - 0.8) < 1e-9 and abs(wz + 1.5) < 1e-9,
+          "手动也限幅到 vx=%.2f wz=%.2f" % (vx, wz))
+    pub.manual = (0.5, 0.0, time.monotonic() - 0.001)
+    check(pub._nav_command()[0] == 0, "手动 ttl 超时 → 自动停车")
+    pub.set_goal_text('{"vx":0.2,"wz":0}')
+    pub.set_goal_text('{"stop":true}')
+    check(pub.manual is None and pub._nav_command()[0] == 0, '{"stop":true} 立即停手动')
+    pub.manual = None
+
     (pub.receiver, pub.nav.goal, pub.nav.dist, pub.nav.vx, pub.nav.w,
      pub.nav.path, pub.nav.guide) = saved
+
+    # ---- 10) 点云包解析：每点 14 B，CRC32 可能为 0（该固件未启用）----
+    # 这两个都是真机踩过的坑：把每点当 18 B、或无条件校验 CRC，
+    # 结果都是"雷达在发、接口有流量，但一包都解不出来"。
+    import livox_mid360 as lm
+    npt = 3
+    body = np.zeros(npt, dtype=lm.XYZ)
+    body["xyz"] = np.array([[1000, 0, 200], [2000, 500, 200], [3000, -300, 200]], "<i4")
+    data = body.tobytes()
+    total = 36 + len(data)
+    hdr = bytearray(36)
+    hdr[0] = 0
+    struct.pack_into("<H", hdr, 1, total)     # length
+    struct.pack_into("<H", hdr, 5, npt)       # count
+    hdr[10] = 1                               # 数据类型 = 笛卡尔
+    base = bytes(hdr) + data                  # 偏移 24..27 的 crc32 保持 0
+    check(total == 36 + npt * 14, "每点 14 B（36 + 3*14 = %d）" % total)
+    got = lm.point_packet(base)
+    check(got is not None and got.shape == (npt, 3), "CRC=0（固件未启用）也能解析")
+    if got is not None:
+        check(tuple(got[1]) == (2000, 500, 200), "坐标按 mm 原样解出（%s）" % (tuple(got[1]),))
+
+    wrong = bytearray(base)
+    struct.pack_into("<I", wrong, 24, 0xDEADBEEF)      # 非零但错
+    check(lm.point_packet(bytes(wrong)) is None, "CRC 非零且错 → 拒收")
+
+    right = bytearray(base)
+    struct.pack_into("<I", right, 24, zlib.crc32(bytes(right[28:])))
+    check(lm.point_packet(bytes(right)) is not None, "CRC 非零且正确 → 通过")
+
+    bad18 = bytearray(base)
+    struct.pack_into("<H", bad18, 5, 2)                # 声称 2 点，长度却是 3 点的
+    check(lm.point_packet(bytes(bad18)) is None, "长度与点数不符 → 拒收")
+
+    # ---- 11) 定点移动工具 go.py 的判定逻辑 ----
+    # 到点判定踩过的坑：服务端 replan() 到点后会把 goal 清成 None 并把 guide 写成
+    # "已到达目标"，所以只认 goal_dist 会一直等到超时。
+    print("-" * 60)
+    print("11) 定点移动（go.py）的到达/取消判定")
+    import go
+    arr = {"goal": None, "pose": [0.01, 0.0, 0.0], "goal_dist": None,
+           "path_len": 0.0, "guide": "已到达目标"}
+    check(go.is_arrived(arr, (0.0, 0.0)), "goal 被清 + guide=已到达目标 + 位姿在点上 → 到达")
+    far = {"goal": None, "pose": [3.0, 2.0, 0.0], "goal_dist": None,
+           "path_len": 0.0, "guide": "已到达目标"}
+    check(not go.is_arrived(far, (0.0, 0.0)), "旧状态喊已到达但位姿很远 → 不算到达")
+    clr = {"goal": None, "pose": [0.0, 0.0, 0.0], "goal_dist": None, "guide": "未设目标"}
+    check(not go.is_arrived(clr, (0.0, 0.0)), "清目标后 → 不算到达")
+    run = {"goal": [0.8, 0.0], "pose": [0.0, 0.0, 0.0], "goal_dist": 0.8,
+           "path_len": 0.8, "guide": "前行 · 剩余 0.80 m"}
+    check(not go.is_arrived(run, (0.8, 0.0)), "在走 → 未到达")
+    stale = {"goal": [0.0, 0.0], "goal_dist": 0.05, "pose": [0, 0, 0], "path_len": 0}
+    check(not go.is_arrived(stale, (1.5, -0.4)), "上一个目标的残留状态 → 不算到达（防误判）")
+    check(go.parse_points(["1,0", "1，1"]) == [(1, 0), (1, 1)], "巡逻点解析（中英文逗号）")
 
     print("-" * 60)
     if failures:

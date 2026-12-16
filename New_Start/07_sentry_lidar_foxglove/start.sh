@@ -388,8 +388,10 @@ if [ "$USE_LIDAR" -eq 1 ]; then
     warn "  确认没有 Livox Viewer / 其它驱动占着 56000/56101/56301"
   fi
   [ "$GOAL_PORT" -gt 0 ] && info "目的地：3D!map 双击地面，或 echo '{\"x\":1.5,\"y\":0}' | nc -u -w0 127.0.0.1 $GOAL_PORT"
+  [ "$GOAL_PORT" -gt 0 ] && info "手动点动：echo '{\"vx\":0.25,\"wz\":0,\"ttl_ms\":400}' | nc -u -w0 127.0.0.1 $GOAL_PORT（停发即停，ttl 上限 3 s）"
+  [ "$GOAL_PORT" -gt 0 ] && info "定点移动：/usr/bin/python3 ${DIR#$ROOT/}/go.py 1.5 -0.4（--tour 走多点，--stop 停车）"
   if [ "$USE_NAV_SEND" -eq 1 ] && [ "$NAV_PORT" -gt 0 ]; then
-    info "底盘下发：13 B 'S','N' 帧 20 Hz（vx≤${NAV_MAX_VX} m/s，wz≤${NAV_MAX_WZ} rad/s，指令超时 0.5 s 自动停车）"
+    info "底盘下发：38 B 'S','X' 合并帧 20 Hz（云台+导航同一包，vx≤${NAV_MAX_VX} m/s，wz≤${NAV_MAX_WZ} rad/s，指令超时 0.5 s 自动停车）"
   else
     warn "底盘下发已关闭（--no-nav-send / --nav-port 0）：只显示建议速度，底盘不会动"
   fi
