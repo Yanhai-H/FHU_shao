@@ -29,8 +29,9 @@ usage() {
 选项:
   --size 11x8      棋盘格内角点数（默认 11x8；对应 12×9 格的板子）
   --square 0.015   格边长，单位米（默认 0.015）
-  --no-calib       只起图像发布器（不自动开标定窗口，供另开终端手动跑 ros2 run）
   --no-ui          不起调参窗口（默认会开 "camera tuner" 窗口，可实时拖 Gain/曝光）
+  --pub-scale N    发布前降采样倍数：1=满分辨率 3072x2048（默认 1），2=半分辨率
+  --no-calib       只起图像发布器（不自动开标定窗口，供另开终端手动跑 ros2 run）
   --check          只做环境自检（ROS2 / rclpy / camera_calibration / MVS），不启动相机
   --image FILE     不连相机：循环发布这张图片（验证话题链路用）
   -h, --help       显示本帮助
@@ -41,7 +42,7 @@ usage() {
   不想开窗口就加 --no-ui。只想调参不标定/不发 ROS，可单独跑同目录 camera_tuner.py。
 
 以下参数透传给 hik_image_publisher.py:
-  --topic /image_raw   --fps 10   --exposure-ms 15   --gain 10   --camera 0
+  --topic /image_raw   --fps 10   --pub-scale 1   --exposure-ms 15   --gain 10   --camera 0
 
 标定完成后转换结果（默认读 /tmp/calibrationdata.tar.gz）:
   /usr/bin/python3 $HERE/calib_to_sentry.py --apply ../../configs/sentry.yaml

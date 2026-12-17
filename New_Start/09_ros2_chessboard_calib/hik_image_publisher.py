@@ -197,16 +197,19 @@ class ImageFileSource:
 # ---------------------------------------------------------------- 消息构造
 
 def make_image_msg(Image, node, bgr, frame_id):
+    """构造 sensor_msgs/Image 消息。
+
+    ★ 性能陷阱（本机实测，3072x2048 BGR = 18.9MB）：
+      先 msg = Image() 再 msg.data = bgr.tobytes() 的赋值会走生成代码里
+      array.array 的逐元素路径，单次赋值 ~1.1s（发布循环被压到 0.9fps）；
+      而一次性构造 Image(..., data=bytes) 只做一次底层 memcpy，~7ms。
+      因此这里必须用构造参数一次性赋值，禁止分步赋值。
+    """
     h, w = bgr.shape[:2]
-    msg = Image()
+    msg = Image(height=h, width=w, encoding="bgr8", is_bigendian=0,
+                step=w * 3, data=bgr.tobytes())
     msg.header.stamp = node.get_clock().now().to_msg()
     msg.header.frame_id = frame_id
-    msg.height = h
-    msg.width = w
-    msg.encoding = "bgr8"
-    msg.is_bigendian = 0
-    msg.step = w * 3
-    msg.data = bgr.tobytes()
     return msg
 
 
@@ -412,6 +415,8 @@ def parse_args(argv):
     ap.add_argument("--frame-id", default="camera", help="header.frame_id（默认 camera）")
     ap.add_argument("--ui", action="store_true", help="打开调参窗口（实时调 Gain/曝光/Brightness）")
     ap.add_argument("--preview-width", type=int, default=960, help="调参窗口预览宽度（默认 960）")
+    ap.add_argument("--pub-scale", type=int, default=1,
+                    help="发布前降采样倍数：1=满分辨率（默认 1），2=半分辨率，3=1/3")
     return ap.parse_args(argv)
 
 
@@ -483,11 +488,16 @@ def main(argv=None):
                         except Exception:
                             pass
                         tuner = None
-                pub.publish(make_image_msg(Image, node, bgr, args.frame_id))
+                pub_bgr = bgr
+                if args.pub_scale and args.pub_scale > 1:
+                    pub_bgr = bgr[::args.pub_scale, ::args.pub_scale]
+                    if not pub_bgr.flags["C_CONTIGUOUS"]:
+                        pub_bgr = np.ascontiguousarray(pub_bgr)
+                pub.publish(make_image_msg(Image, node, pub_bgr, args.frame_id))
                 count += 1
                 now = time.time()
                 if now - last_print >= 5.0:
-                    h, w = bgr.shape[:2]
+                    h, w = pub_bgr.shape[:2]
                     fps = (count - print_count) / (now - last_print)
                     print("[发布] %dx%d  累计 %d 帧，近 %.1f fps" % (w, h, count, fps))
                     last_print, print_count = now, count
