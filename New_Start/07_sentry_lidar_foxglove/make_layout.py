@@ -144,31 +144,35 @@ def indicator(topic, on_label="ON", off_label="OFF",
 
 
 def scene3d():
-    """3D 面板。
+    """视觉 3D 面板（仿 tracker_part.json 的 3D 布局，跟踪云台近景）。
 
     键名照抄 Foxglove 自己保存的布局（thetaOffset 而非 theta）；
     多写未知键在 2.42 会被丢字段甚至整块报错，所以只保留实测存在的键。
     `general` 必须给（哪怕空对象）：导入布局是整份替换不合并默认值，缺它面板
     会被当作未初始化。
+
+    与旧版（followTf=world，6.5 m 远景）的区别，参照 tracker_part.json：
+      * followTf = "gimbal_link"（桥里发 world→gimbal_link 的 /tf，旋转=云台 q），
+        followMode="follow-pose"：视角随云台转，装甲板始终在正前方近景；
+      * 机位拉近到 3.2 m、fovy 40°、phi 58°，接近 tracker_part 的 2.44 m / 40°；
+      * topics 仍用本项目的 /scene（里面已画云台/装甲板/目标/瞄准点/弹道/PnP 黄十字）。
     """
     return {
         "general": {},
         "cameraState": {
-            # 新场景的可见范围是「机器人 0.4m + 地面 6m + 视锥 4m」，
-            # 11m 的机位会把哨兵缩成一个点，压到 6.5m 刚好装下视锥。
-            "distance": 6.5,
+            "distance": 3.2,
             "perspective": True,
-            "phi": 55.0,
-            "thetaOffset": 35.0,
+            "phi": 58.0,
+            "thetaOffset": 30.0,
             "target": [0, 0, 0.25],
             "targetOffset": [0, 0, 0],
             "targetOrientation": [0, 0, 0, 1],
-            "fovy": 45.0,
+            "fovy": 40.0,
             "near": 0.1,
             "far": 3000.0,
         },
         "followMode": "follow-pose",
-        "followTf": "world",
+        "followTf": "gimbal_link",
         "scene": {"transforms": {"showLabel": False}},
         "transforms": {},
         "topics": {
@@ -187,8 +191,8 @@ def scene3d():
                 "label": "Grid",
                 "layerId": "foxglove.Grid",
                 "frameId": "world",
-                "size": 20,
-                "divisions": 20,
+                "size": 10,
+                "divisions": 10,
                 "lineWidth": 1,
                 "color": "#248eff",
                 "position": [0, 0, 0],
@@ -335,6 +339,12 @@ def build_panels():
             line("/sentry/loop_ms.data", "loop (ms)", "#a9e34b"),
             line("/sentry/tx_age_ms.data", "帧年龄 (ms)", "#ffa94d"),
         ], "fps / ms", 12),
+        # ---- PnP 原始距离（相机光心→装甲板中心 / 云台原点→装甲板中心）vs EKF 距离
+        "Plot!pnp": plot([
+            line("/sentry/pnp_dist.data", "PnP 相机→中心 (m)", "#ffd43b"),
+            line("/sentry/pnp_gimbal_dist.data", "PnP 云台→中心 (m)", "#ffa94d"),
+            line("/sentry/dist.data", "EKF 云台→目标 (m)", "#4dabf7"),
+        ], "m", 20),
         # ---- 下发记账：raw 不流动时这里一眼能看出来
         "Plot!tx": plot([
             line("/sentry/frame_id.data", "出图计数 frame_id", "#4dabf7"),
@@ -350,9 +360,10 @@ def build_panels():
         "Indicator!lock": indicator("/sentry/target_lock", "LOCK", "----", "#1c7ed6", "#495057"),
         "Indicator!fire": indicator("/sentry/cmd_fire", "FIRE", "HOLD", "#e24b4a", "#3a3f4b", "bulb", 24),
 
-        # ---- 原始 JSON（对象型通道只能这么看：导航状态 / 视觉全量）
+        # ---- 原始 JSON（对象型通道只能这么看：导航状态 / 视觉全量 / PnP 汇总）
         "RawMessages!nav": raw_messages(T_NAVSTATE),
         "RawMessages!raw": raw_messages(T_STATE),
+        "RawMessages!pnp": raw_messages("/sentry/pnp"),
     }
 
 
@@ -391,34 +402,34 @@ def row_of(ids):
 
 
 def build_tree():
-    """整块画面的拼接。比例注释是「占父级多少」。
+    """整块画面的拼接（视觉部分仿 tracker_part.json：左列「标注图 over 3D」）。
 
-        上 46%   ← 雷达地图（3D 点云/栅格/路径）+ 右侧占据栅格图 & 相机原图
-        中 ~28%  ← 视觉世界 3D + 标注图（没有相机时这里就是空的，不造假）
-        下 ~26%  ← 两行曲线，每行三张（雷达 / 位姿 / 导航 / 视觉 / 性能 / 下发）
-        底 8%    ← 六个状态灯 + 两路 RawMessages
+        上 54%
+          左列 40%: Image!ann (上 42%) / 3D!vision (下 58%)   ← tracker_part 左列同款
+          中列 26%: Plot!pnp (上 46%) / RawMessages!pnp (下 54%) ← PnP 距离主看板
+          右列 34%: 3D!map (上 58%) / Image!map (下 42%)      ← 雷达保留
+        中 20%  ← 一行四张曲线：雷达 / 位姿 / 导航 / 视觉
+        下 26%  ← 一行三张：性能 / 下发 / 相机原图
+        底 ~7%  ← 六个状态灯 + 三路 RawMessages
     """
-    # 上：左雷达 3D（58%），右竖分「占据栅格图 / 相机原图」
-    top_right = ladder(["Image!map", "Image!raw"], [60])
-    top = split("3D!map", top_right, "row", 58)
+    # 上：三列（视觉 tracker 风格 + PnP 看板 + 雷达）
+    col_a = ladder(["Image!ann", "3D!vision"], [42])
+    col_b = ladder(["Plot!pnp", "RawMessages!pnp"], [46])
+    col_c = ladder(["3D!map", "Image!map"], [58])
+    top_right = split(col_b, col_c, "row", 26.0 / 60.0 * 100.0)
+    top = split(col_a, top_right, "row", 40)
 
-    # 中：视觉 3D 与标注图各半
-    mid = split("3D!vision", "Image!ann", "row", 50)
-
-    # 下：曲线两行三列
-    plots = split(row_of(["Plot!lidar", "Plot!pose", "Plot!nav"]),
-                  row_of(["Plot!sentry", "Plot!perf", "Plot!tx"]),
-                  "column", 50)
+    # 中：曲线一行四列 + 一行三列
+    plots_a = row_of(["Plot!lidar", "Plot!pose", "Plot!nav", "Plot!sentry"])
+    plots_b = row_of(["Plot!perf", "Plot!tx", "Image!raw"])
+    plots = split(plots_a, plots_b, "column", 50)
 
     status = row_of(["Indicator!lidar", "Indicator!mode", "Indicator!cam",
                      "Indicator!ser", "Indicator!lock", "Indicator!fire",
                      "RawMessages!nav", "RawMessages!raw"])
 
-    # 上 46% / 其余 54%
-    upper = split(top, mid, "column", 46)
-    # 曲线占剩余 54% 里的 ~52%，状态条占 8% 屏高
-    lower = split(plots, status, "column", 85)
-    return split(upper, lower, "column", 46)
+    lower = split(plots, status, "column", 84)
+    return split(top, lower, "column", 54)
 
 
 def build():

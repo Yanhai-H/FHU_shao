@@ -1,0 +1,15 @@
+已生成 /home/feihu/sp_vision_25/New_Start/14_sentry_serial_foxglove/layout.json（14 个面板）
+  - 3D!vision
+  - Image!raw
+  - Image!ann
+  - Plot!sentry
+  - Plot!perf
+  - Plot!pnp
+  - Plot!tx
+  - Indicator!mode
+  - Indicator!cam
+  - Indicator!ser
+  - Indicator!lock
+  - Indicator!fire
+  - RawMessages!raw
+  - RawMessages!pnp

@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>功能14 实时查看器 · 3D / PnP 距离（无雷达）</title>
+<style>
+  :root{
+    --bg:#0b0f12; --card:#141a1f; --line:#232c33; --txt:#e6edf3; --dim:#8b979f;
+    --blue:#4dabf7; --green:#37b24d; --orange:#ffa94d; --red:#e03131; --yellow:#ffd43b;
+    --purple:#9775fa; --cyan:#22b8cf;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);
+    font:13px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  header{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);
+    background:#0e1317;position:sticky;top:0;z-index:10;flex-wrap:wrap}
+  header h1{font-size:14px;margin:0;font-weight:600;letter-spacing:.2px}
+  header input{width:230px}
+  input,select,button{background:#0d1317;color:var(--txt);border:1px solid var(--line);
+    border-radius:6px;padding:4px 7px;font-size:12px}
+  button{cursor:pointer}
+  button:hover{border-color:#3a464d;background:#1a2329}
+  button.primary{border-color:#2b6cb0;background:#163a55;color:#d6ecff}
+  .pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;
+    border:1px solid var(--line);font-size:11px;color:var(--dim);white-space:nowrap}
+  .pill b{font-weight:600;color:var(--dim)}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+  .pill.ok .dot{background:var(--green)} .pill.ok b{color:var(--green)}
+  .pill.warn .dot{background:var(--orange)} .pill.warn b{color:var(--orange)}
+  .pill.err .dot{background:var(--red)} .pill.err b{color:var(--red)}
+  main{padding:10px;display:flex;flex-direction:column;gap:10px}
+  .row2c{display:grid;grid-template-columns:1.15fr .85fr;gap:10px}
+  .row1{display:grid;grid-template-columns:1fr;gap:10px}
+  @media(max-width:1200px){.row2c,.row2{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
+  .card h2{font-size:12px;margin:0 0 8px;color:var(--dim);font-weight:600;
+    letter-spacing:.5px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+  .hint{font-weight:400;color:#5f6d75;font-size:11px;letter-spacing:0}
+  canvas{width:100%;display:block;border-radius:6px;background:#080b0e;touch-action:none}
+  #cvVision{height:360px}
+  #cvPnpPlot{height:130px;margin-top:8px}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px;color:var(--dim);font-size:11px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+  .bigdist{display:flex;align-items:baseline;gap:6px;margin:2px 0 2px}
+  .bigdist #pnpDist{font-size:44px;font-weight:700;line-height:1;color:var(--yellow);
+    font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:-1px}
+  .bigdist small{font-size:16px;color:var(--dim)}
+  .sub{color:var(--dim);font-size:11px;margin-bottom:8px}
+  table.kv{width:100%;border-collapse:collapse;font-size:12px}
+  table.kv td{padding:3px 2px;border-bottom:1px solid #1c242a}
+  table.kv td:first-child{color:var(--dim)}
+  table.kv td:last-child{text-align:right;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .calib{margin-top:9px;padding-top:8px;border-top:1px dashed #2a343c}
+  .calib .line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .calib input[type=number]{width:90px}
+  #calibErr{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;font-weight:600}
+  pre.json{margin:8px 0 0;padding:8px;background:#0a0e11;border:1px solid #1d262c;border-radius:6px;
+    max-height:190px;overflow:auto;font-size:11px;line-height:1.45;color:#b9c6ce;white-space:pre-wrap;word-break:break-all}
+  .imgbox{position:relative;background:#080b0e;border-radius:6px;overflow:hidden;min-height:190px;
+    display:flex;align-items:center;justify-content:center}
+  .imgbox img{max-width:100%;max-height:360px;display:block}
+  .imgbox .noimg{position:absolute;color:#46535c;font-size:12px}
+  .imgbox img:not([src]), .imgbox img[src=""]{display:none}
+  .tag{font-size:10px;padding:1px 5px;border-radius:4px;background:#1b252c;color:var(--dim)}
+  .muted{color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>功能14 实时查看器</h1>
+  <input id="wsUrl" class="mono" value="ws://127.0.0.1:8765" title="Foxglove WebSocket 地址（看 _run/14_serial/ws_port）">
+  <button id="btnConn" class="primary">连接</button>
+  <span class="pill" id="pillWs"><span class="dot"></span><b>WS 未连接</b></span>
+  <span class="pill" id="pillMode"><span class="dot"></span><b>MODE --</b></span>
+  <span class="pill" id="pillCam"><span class="dot"></span><b>CAM --</b></span>
+  <span class="pill" id="pillSer"><span class="dot"></span><b>SER --</b></span>
+  <span class="pill" id="pillLock"><span class="dot"></span><b>LOCK --</b></span>
+  <span class="pill" id="pillFps"><span class="dot"></span><b>-- fps</b></span>
+  <span class="pill" id="pillRate"><span class="dot"></span><b>0 条/s</b></span>
+  <span id="jsErr" style="color:#ff6b6b;font-size:11px;display:none"></span>
+</header>
+
+<main>
+  <!-- 第一行：视觉 3D / PnP 距离看板 -->
+  <section class="row2c">
+    <div class="card">
+      <h2>视觉 3D（world） <span class="hint">左键拖拽旋转 · 滚轮缩放</span></h2>
+      <canvas id="cvVision"></canvas>
+      <div class="legend">
+        <span><i style="background:#e04040"></i>装甲板</span>
+        <span><i style="background:#40d0f0"></i>相机/视锥</span>
+        <span><i style="background:#ffd426"></i>PnP 中心（黄）</span>
+        <span><i style="background:#40b4ff"></i>目标中心/轨迹</span>
+        <span><i style="background:#ffcc33"></i>瞄准点/弹道</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>PnP 装甲板中心距离 <span class="hint">不经过 EKF</span></h2>
+      <div class="bigdist"><span id="pnpDist">--</span><small>m</small></div>
+      <div class="sub">相机光心 → 装甲板中心（solvePnP 的 ||tvec||）</div>
+      <table class="kv">
+        <tr><td>云台原点 → 装甲板中心</td><td id="pnpGimDist">--</td></tr>
+        <tr><td>EKF 目标距离 (tg_dist)</td><td id="ekfDist">--</td></tr>
+        <tr><td>PnP 解算数量</td><td id="pnpCount">--</td></tr>
+        <tr><td>云台系 xyz (m)</td><td id="pnpGimXyz">--</td></tr>
+        <tr><td>目标锁定 / 模式</td><td id="lockMode">--</td></tr>
+      </table>
+      <div class="calib">
+        <div class="line">
+          <label class="muted">对比对象
+            <select id="cmpSel">
+              <option value="cam">PnP 相机→中心</option>
+              <option value="gim">PnP 云台→中心</option>
+              <option value="ekf">EKF 云台→目标</option>
+            </select>
+          </label>
+          <label class="muted">实测距离 (m)
+            <input id="realDist" type="number" step="0.01" min="0" placeholder="例如 2.00">
+          </label>
+        </div>
+        <div id="calibErr" class="muted">输入卷尺实测距离，显示 Δ = 输出 - 实测</div>
+      </div>
+      <canvas id="cvPnpPlot"></canvas>
+      <div class="legend">
+        <span><i style="background:#ffd43b"></i>PnP 相机→中心</span>
+        <span><i style="background:#ffa94d"></i>PnP 云台→中心</span>
+        <span><i style="background:#4dabf7"></i>EKF 距离</span>
+      </div>
+      <pre id="pnpRaw" class="json">等待 /sentry/pnp ...</pre>
+    </div>
+
+  </section>
+
+  <!-- 第二行：图像（无雷达版：标注图 / 原图） -->
+  <section class="row2">
+    <div class="card">
+      <h2>标注图 <span class="tag">/camera/annotated</span></h2>
+      <div class="imgbox"><span class="noimg">无图像数据</span><img id="imgAnn" alt=""></div>
+    </div>
+    <div class="card">
+      <h2>相机原图 <span class="tag">/camera/raw</span></h2>
+      <div class="imgbox"><span class="noimg">无图像数据</span><img id="imgRaw" alt=""></div>
+    </div>
+  </section>
+
+  <!-- 第三行：原始 JSON -->
+  <section class="row1">
+    <div class="card">
+      <h2>/sentry/raw <span class="hint">视觉全量 JSON（含 pnp_*）</span></h2>
+      <pre id="rawJson" class="json">等待 /sentry/raw ...</pre>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+/* ============================================================================
+ * 功能14 实时查看器（单文件，无外部依赖；纯视觉，无雷达）
+ *
+ * 直接连功能14 的 Foxglove WebSocket 服务（foxglove_sentry.py，默认 8765）：
+ *   - 文本帧：{"op":"advertise","channels":[{id,topic,...}]}
+ *   客户端发：{"op":"subscribe","subscriptions":[{id, channelId}]}
+ *   - 二进制帧：0x01 + subscription_id(uint32 LE) + timestamp(uint64 LE) + JSON
+ *     ⚠ 第 2~5 字节是**订阅 id**，不是通道 id。
+ * 服务端所有 topic 的 payload 都是 JSON（图像/点云里的 data 是 base64 字符串）。
+ * ========================================================================== */
+
+const $ = (id) => document.getElementById(id);
+window.addEventListener("error", (e) => {
+  const el = $("jsErr");
+  if (el) { el.style.display = "inline"; el.textContent = "JS 错误: " + (e.message || e); }
+});
+const WANTED = [
+  "/sentry/raw", "/sentry/pnp",
+  "/sentry/pnp_dist", "/sentry/pnp_gimbal_dist", "/sentry/dist", "/sentry/pnp_count",
+  "/sentry/mode", "/sentry/serial_ok", "/sentry/camera_ok", "/sentry/target_lock",
+  "/sentry/fps", "/scene",
+  "/camera/annotated", "/camera/raw"
+];
+
+const state = {
+  ws: null, wantConnected: false,
+  channels: {}, topicToChannel: {},
+  subIdToTopic: {}, nextSub: 1, subscribed: new Set(),
+  scene: new Map(),
+  raw: null, pnp: null,
+  dist: { cam: null, gim: null, ekf: null },
+  hist: [],               // {t, cam, gim, ekf}
+  lastHistPush: 0,
+  lastDistUpdate: 0,
+  counts: {}, lastCounts: {}, lastRateT: performance.now(), totalMsgs: 0,
+  dirty: true,
+};
+
+const textDecoder = new TextDecoder("utf-8");
+
+/* ---------------------------------------------------------------- WS 连接 */
+function setPill(id, cls, text) {
+  const el = $(id);
+  el.className = "pill " + (cls || "");
+  el.querySelector("b").textContent = text;
+}
+
+function connect() {
+  const url = $("wsUrl").value.trim();
+  if (!url) return;
+  if (state.ws && state.ws.readyState <= 1) { try { state.ws.close(); } catch (e) {} }
+  state.wantConnected = true;
+  state.channels = {}; state.topicToChannel = {}; state.subIdToTopic = {};
+  state.nextSub = 1; state.subscribed = new Set();
+  setPill("pillWs", "warn", "WS 连接中");
+  $("btnConn").textContent = "断开";
+  let ws;
+  try { ws = new WebSocket(url, "foxglove.websocket.v1"); }
+  catch (e) { setPill("pillWs", "err", "WS 地址无效"); return; }
+  state.ws = ws;
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    setPill("pillWs", "ok", "WS 已连接");
+  };
+  ws.onclose = () => {
+    if (state.ws === ws) state.ws = null;
+    setPill("pillWs", "", "WS 未连接");
+    $("btnConn").textContent = "连接";
+    if (state.wantConnected) setTimeout(() => { if (state.wantConnected && !state.ws) connect(); }, 2000);
+  };
+  ws.onerror = () => { setPill("pillWs", "err", "WS 出错/端口不对"); };
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === "string") onText(ev.data);
+    else if (ev.data && typeof ev.data.byteLength === "number") onBinary(new Uint8Array(ev.data));
+    else if (ev.data && typeof ev.data.arrayBuffer === "function") {
+      ev.data.arrayBuffer().then((buf) => onBinary(new Uint8Array(buf)));
+    }
+  };
+}
+
+function disconnect() {
+  state.wantConnected = false;
+  if (state.ws) { try { state.ws.close(); } catch (e) {} }
+}
+
+function onText(text) {
+  let msg;
+  try { msg = JSON.parse(text); } catch (e) { return; }
+  if (msg.op === "advertise") {
+    for (const ch of msg.channels || []) {
+      state.channels[ch.topic] = ch;
+      state.topicToChannel[ch.topic] = ch;
+    }
+    subscribeWanted();
+  }
+}
+
+function subscribeWanted() {
+  if (!state.ws || state.ws.readyState !== 1) return;
+  const subs = [];
+  for (const topic of WANTED) {
+    const ch = state.channels[topic];
+    if (!ch || state.subscribed.has(topic)) continue;
+    const sid = state.nextSub++;
+    state.subIdToTopic[sid] = topic;
+    state.subscribed.add(topic);
+    subs.push({ id: sid, channelId: ch.id });
+  }
+  if (subs.length) state.ws.send(JSON.stringify({ op: "subscribe", subscriptions: subs }));
+}
+
+function onBinary(u8) {
+  if (u8.length < 13 || u8[0] !== 1) return;
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const sid = dv.getUint32(1, true);
+  const topic = state.subIdToTopic[sid];
+  if (!topic) return;
+  let msg;
+  try { msg = JSON.parse(textDecoder.decode(u8.subarray(13))); }
+  catch (e) { return; }
+  state.counts[topic] = (state.counts[topic] || 0) + 1;
+  state.totalMsgs++;
+  handleTopic(topic, msg);
+}
+
+/* ---------------------------------------------------------------- 消息处理 */
+function handleTopic(topic, msg) {
+  switch (topic) {
+    case "/sentry/raw":
+      state.raw = msg;
+      updateFromRaw(msg);
+      break;
+    case "/sentry/pnp":
+      state.pnp = msg;
+      updatePnpCard();
+      break;
+    case "/sentry/pnp_dist":
+      state.dist.cam = num(msg.data);
+      noteDist();
+      break;
+    case "/sentry/pnp_gimbal_dist":
+      state.dist.gim = num(msg.data);
+      noteDist();
+      break;
+    case "/sentry/dist":
+      state.dist.ekf = num(msg.data);
+      noteDist();
+      break;
+    case "/sentry/mode":
+      updateModePill(msg.data);
+      break;
+    case "/sentry/serial_ok":
+      setPill("pillSer", msg.data ? "ok" : "warn", msg.data ? "SERIAL" : "SIM");
+      break;
+    case "/sentry/camera_ok":
+      setPill("pillCam", msg.data ? "ok" : "err", msg.data ? "CAM OK" : "NO CAM");
+      break;
+    case "/sentry/target_lock":
+      setPill("pillLock", msg.data ? "ok" : "", msg.data ? "LOCK" : "----");
+      break;
+    case "/sentry/fps":
+      if (msg.data !== undefined) setPill("pillFps", "ok", Number(msg.data).toFixed(0) + " fps");
+      break;
+    case "/scene":
+      applySceneUpdate(state.scene, msg);
+      state.dirty = true;
+      break;
+    case "/camera/annotated":
+      setImage("imgAnn", msg);
+      break;
+    case "/camera/raw":
+      setImage("imgRaw", msg);
+      break;
+  }
+}
+
+function num(v) { return (typeof v === "number" && isFinite(v)) ? v : null; }
+
+function updateModePill(mode) {
+  if (mode === 1) setPill("pillMode", "warn", "AUTO_AIM");
+  else setPill("pillMode", "", "IDLE");
+}
+
+function updateFromRaw(j) {
+  if (!j || typeof j !== "object") return;
+  if (j.mode !== undefined) updateModePill(j.mode);
+  if (j.serial_ok !== undefined) setPill("pillSer", j.serial_ok ? "ok" : "warn", j.serial_ok ? "SERIAL" : "SIM");
+  if (j.camera_ok !== undefined) setPill("pillCam", j.camera_ok ? "ok" : "err", j.camera_ok ? "CAM OK" : "NO CAM");
+  if (j.target_lock !== undefined) setPill("pillLock", j.target_lock ? "ok" : "", j.target_lock ? "LOCK" : "----");
+  if (j.fps !== undefined) setPill("pillFps", "ok", Number(j.fps).toFixed(0) + " fps");
+  // raw 里也有 PnP 字段：作为 /sentry/pnp 的兜底
+  if (j.pnp_dist !== undefined) {
+    state.dist.cam = num(j.pnp_dist);
+    state.dist.gim = num(j.pnp_gimbal_dist);
+    state.dist.ekf = num(j.tg_dist !== undefined ? j.tg_dist : j.dist);
+    if (!state.pnp) {
+      state.pnp = {
+        count: j.pnp_count || 0,
+        dist_cam: j.pnp_dist || 0,
+        dist_gimbal: j.pnp_gimbal_dist || 0,
+        gimbal_xyz: [j.pnp_gimbal_x || 0, j.pnp_gimbal_y || 0, j.pnp_gimbal_z || 0],
+        world_xyz: [j.pnp_world_x || 0, j.pnp_world_y || 0, j.pnp_world_z || 0],
+        ekf_dist: j.tg_dist || 0,
+        target_lock: j.target_lock || 0,
+        armors: j.pnp_armors || [],
+      };
+    }
+    updatePnpCard();
+  }
+}
+
+function noteDist() {
+  const now = performance.now();
+  if (now - state.lastHistPush >= 60) {
+    state.lastHistPush = now;
+    state.hist.push({ t: now, cam: state.dist.cam, gim: state.dist.gim, ekf: state.dist.ekf });
+    if (state.hist.length > 900) state.hist.shift();
+  }
+  updatePnpCard();
+}
+
+function updatePnpCard() {
+  const p = state.pnp || {};
+  const cam = state.dist.cam !== null ? state.dist.cam : num(p.dist_cam);
+  const gim = state.dist.gim !== null ? state.dist.gim : num(p.dist_gimbal);
+  const ekf = state.dist.ekf !== null ? state.dist.ekf : num(p.ekf_dist);
+  const has = cam !== null && cam > 0;
+  $("pnpDist").textContent = has ? cam.toFixed(3) : "--";
+  $("pnpGimDist").textContent = (gim !== null && gim > 0) ? gim.toFixed(3) + " m" : "--";
+  $("ekfDist").textContent = (ekf !== null && ekf > 0) ? ekf.toFixed(3) + " m" : "--";
+  $("pnpCount").textContent = p.count !== undefined ? String(p.count) : (state.raw && state.raw.pnp_count !== undefined ? String(state.raw.pnp_count) : "--");
+  const g = p.gimbal_xyz;
+  $("pnpGimXyz").textContent = (Array.isArray(g) && has)
+    ? "[" + g.map(v => Number(v).toFixed(3)).join(", ") + "]" : "--";
+  const mode = state.raw ? (state.raw.mode === 1 ? "AUTO_AIM" : "IDLE") : "--";
+  const lock = p.target_lock !== undefined ? p.target_lock : (state.raw ? state.raw.target_lock : 0);
+  $("lockMode").textContent = (lock ? "LOCK" : "----") + " / " + mode;
+  updateCalibErr();
+  $("pnpRaw").textContent = state.pnp ? JSON.stringify(state.pnp, null, 2) : "等待 /sentry/pnp ...";
+}
+
+function updateCalibErr() {
+  const el = $("calibErr");
+  const real = parseFloat($("realDist").value);
+  const which = $("cmpSel").value;
+  const p = state.pnp || {};
+  let val = null;
+  if (which === "cam") val = state.dist.cam !== null ? state.dist.cam : num(p.dist_cam);
+  else if (which === "gim") val = state.dist.gim !== null ? state.dist.gim : num(p.dist_gimbal);
+  else val = state.dist.ekf !== null ? state.dist.ekf : num(p.ekf_dist);
+  if (!(real > 0) || val === null || val <= 0) {
+    el.textContent = "输入卷尺实测距离，显示 Δ = 输出 - 实测";
+    el.style.color = "#8b979f";
+    return;
+  }
+  const d = val - real;
+  const pct = real > 0 ? d / real * 100 : 0;
+  const sign = d >= 0 ? "+" : "";
+  el.textContent = "Δ = " + sign + (d * 100).toFixed(2) + " cm (" + sign + pct.toFixed(2) + "%)   " +
+    "输出 " + val.toFixed(3) + " m / 实测 " + real.toFixed(3) + " m";
+  el.style.color = Math.abs(d) <= 0.02 ? "#37b24d" : (Math.abs(d) <= 0.05 ? "#ffa94d" : "#e03131");
+}
+
+function applySceneUpdate(map, msg) {
+  for (const id of msg.deletions || []) map.delete(id);
+  for (const e of msg.entities || []) map.set(e.id, e);
+}
+
+function setImage(id, msg) {
+  if (!msg || !msg.data) return;
+  const fmt = (msg.format || "jpeg").toLowerCase();
+  const mime = fmt === "png" ? "image/png" : (fmt === "webp" ? "image/webp" : "image/jpeg");
+  const el = $(id);
+  el.src = "data:" + mime + ";base64," + msg.data;
+}
+
+/* ---------------------------------------------------------------- 3D 视图 */
+function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function vDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function vCross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function vNorm(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+
+function quatToMat(w, x, y, z) {
+  const n = Math.hypot(w, x, y, z) || 1;
+  w /= n; x /= n; y /= n; z /= n;
+  return [
+    1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+    2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+    2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)
+  ];
+}
+function matApply(R, v) {
+  return [
+    R[0] * v[0] + R[1] * v[1] + R[2] * v[2],
+    R[3] * v[0] + R[4] * v[1] + R[5] * v[2],
+    R[6] * v[0] + R[7] * v[1] + R[8] * v[2]
+  ];
+}
+
+function colCss(c, alphaScale) {
+  if (!c) return "rgba(255,255,255,1)";
+  const f = (v) => { v = Number(v) || 0; return v > 1.5 ? v : v * 255; };
+  const a = (c.a === undefined ? 1 : Number(c.a)) * (alphaScale === undefined ? 1 : alphaScale);
+  return "rgba(" + Math.round(f(c.r)) + "," + Math.round(f(c.g)) + "," + Math.round(f(c.b)) + "," +
+    Math.max(0, Math.min(1, a)).toFixed(3) + ")";
+}
+
+class OrbitView {
+  constructor(canvas, opts) {
+    opts = opts || {};
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.yaw = opts.yaw !== undefined ? opts.yaw : -2.35;
+    this.pitch = opts.pitch !== undefined ? opts.pitch : 0.55;
+    this.dist = opts.dist !== undefined ? opts.dist : 5.0;
+    this.target = opts.target || [0, 0, 0.3];
+    this.fov = (opts.fov || 55) * Math.PI / 180;
+    this.grid = opts.grid !== undefined ? opts.grid : 4;
+    this.onClick = opts.onClick || null;   // 左键点击（没拖动）回调: (px, py) => void
+    this.w = 300; this.h = 300; this.dpr = 1;
+    this._bindMouse();
+    this.resize();
+  }
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = r.width, h = r.height;
+    if (this.w === w && this.h === h && this.dpr === dpr) return;
+    this.dpr = dpr;
+    this.w = w; this.h = h;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  _bindMouse() {
+    let dragging = false, lx = 0, ly = 0, downX = 0, downY = 0, moved = false;
+    this.canvas.addEventListener("mousedown", (e) => {
+      dragging = true; lx = downX = e.clientX; ly = downY = e.clientY; moved = false;
+    });
+    window.addEventListener("mouseup", (e) => {
+      if (dragging && !moved && this.onClick && e.button === 0) {
+        const r = this.canvas.getBoundingClientRect();
+        const px = e.clientX - r.left, py = e.clientY - r.top;
+        if (px >= 0 && py >= 0 && px <= r.width && py <= r.height) this.onClick(px, py);
+      }
+      dragging = false;
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lx, dy = e.clientY - ly;
+      lx = e.clientX; ly = e.clientY;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 4) moved = true;
+      if (!moved) return;            // 点击时的微小抖动不要转视角
+      this.yaw -= dx * 0.008;
+      this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy * 0.008));
+    });
+    this.canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      this.dist = Math.max(0.4, Math.min(120, this.dist * Math.exp(e.deltaY * 0.0012)));
+    }, { passive: false });
+  }
+  cameraBasis() {
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    const pos = [
+      this.target[0] + this.dist * cp * cy,
+      this.target[1] + this.dist * cp * sy,
+      this.target[2] + this.dist * sp
+    ];
+    const fwd = vNorm(vSub(this.target, pos));
+    let right = vCross(fwd, [0, 0, 1]);
+    if (Math.hypot(right[0], right[1], right[2]) < 1e-6) right = [1, 0, 0];
+    right = vNorm(right);
+    const up = vNorm(vCross(right, fwd));
+    return { pos, fwd, right, up };
+  }
+  project(p, cam) {
+    const d = vSub(p, cam.pos);
+    const zc = vDot(d, cam.fwd);
+    if (zc <= 0.03) return null;
+    const xc = vDot(d, cam.right), yc = vDot(d, cam.up);
+    const f = (this.h * 0.5) / Math.tan(this.fov / 2);
+    return [this.w * 0.5 + xc * f / zc, this.h * 0.5 - yc * f / zc, zc];
+  }
+  clear() {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.w, this.h);
+    const g = ctx.createLinearGradient(0, 0, 0, this.h);
+    g.addColorStop(0, "#0a1014"); g.addColorStop(1, "#070a0c");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, this.w, this.h);
+  }
+  drawGroundGrid(cam) {
+    if (!this.grid) return;
+    const ctx = this.ctx, n = this.grid;
+    ctx.strokeStyle = "rgba(70,90,105,0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = -n; i <= n; i++) {
+      let a = this.project([-n, i, 0], cam), b = this.project([n, i, 0], cam);
+      if (a && b) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+      a = this.project([i, -n, 0], cam); b = this.project([i, n, 0], cam);
+      if (a && b) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+    }
+    ctx.stroke();
+    // 主轴
+    const ax = this.project([n, 0, 0.002], cam), ax0 = this.project([-n, 0, 0.002], cam);
+    const ay = this.project([0, n, 0.002], cam), ay0 = this.project([0, -n, 0.002], cam);
+    ctx.lineWidth = 1.5;
+    if (ax && ax0) { ctx.strokeStyle = "rgba(220,80,80,0.55)"; ctx.beginPath(); ctx.moveTo(ax0[0], ax0[1]); ctx.lineTo(ax[0], ax[1]); ctx.stroke(); }
+    if (ay && ay0) { ctx.strokeStyle = "rgba(80,220,110,0.55)"; ctx.beginPath(); ctx.moveTo(ay0[0], ay0[1]); ctx.lineTo(ay[0], ay[1]); ctx.stroke(); }
+  }
+}
+
+function drawScene(view, entities, cam) {
+  const ctx = view.ctx;
+  const items = [];
+  for (const e of entities.values()) {
+    for (const ln of e.lines || []) items.push({ kind: "line", obj: ln });
+    for (const cu of e.cubes || []) items.push({ kind: "cube", obj: cu });
+    for (const sp of e.spheres || []) items.push({ kind: "sphere", obj: sp });
+    for (const tx of e.texts || []) items.push({ kind: "text", obj: tx });
+  }
+  // 先画线/块/球，最后画文字
+  for (const it of items) {
+    if (it.kind === "text") continue;
+    if (it.kind === "line") {
+      const ln = it.obj, pts = ln.points || [];
+      if (pts.length < 2) continue;
+      ctx.strokeStyle = colCss(ln.color);
+      ctx.lineWidth = Math.max(1, Math.min(4, ln.thickness || 1));
+      ctx.beginPath();
+      if (ln.type === 1) {
+        let started = false;
+        for (const p of pts) {
+          const q = view.project([p.x, p.y, p.z], cam);
+          if (!q) { started = false; continue; }
+          if (!started) { ctx.moveTo(q[0], q[1]); started = true; }
+          else ctx.lineTo(q[0], q[1]);
+        }
+      } else {
+        for (let i = 0; i + 1 < pts.length; i += 2) {
+          const a = view.project([pts[i].x, pts[i].y, pts[i].z], cam);
+          const b = view.project([pts[i + 1].x, pts[i + 1].y, pts[i + 1].z], cam);
+          if (!a || !b) continue;
+          ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+        }
+      }
+      ctx.stroke();
+    } else if (it.kind === "cube") {
+      const cu = it.obj;
+      const pos = (cu.pose && cu.pose.position) || { x: 0, y: 0, z: 0 };
+      const q = (cu.pose && cu.pose.orientation) || { x: 0, y: 0, z: 0, w: 1 };
+      const R = quatToMat(q.w, q.x, q.y, q.z);
+      const hx = (cu.size && cu.size.x || 0) / 2, hy = (cu.size && cu.size.y || 0) / 2, hz = (cu.size && cu.size.z || 0) / 2;
+      const corners = [];
+      for (let ix = 0; ix < 2; ix++) for (let iy = 0; iy < 2; iy++) for (let iz = 0; iz < 2; iz++) {
+        const v = matApply(R, [(ix ? 1 : -1) * hx, (iy ? 1 : -1) * hy, (iz ? 1 : -1) * hz]);
+        corners.push([pos.x + v[0], pos.y + v[1], pos.z + v[2]]);
+      }
+      const edges = [[0,1],[0,2],[0,4],[1,3],[1,5],[2,3],[2,6],[3,7],[4,5],[4,6],[5,7],[6,7]];
+      ctx.strokeStyle = colCss(cu.color, 0.95);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (const [a, b] of edges) {
+        const pa = view.project(corners[a], cam), pb = view.project(corners[b], cam);
+        if (!pa || !pb) continue;
+        ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]);
+      }
+      ctx.stroke();
+    } else if (it.kind === "sphere") {
+      const sp = it.obj;
+      const pos = (sp.pose && sp.pose.position) || { x: 0, y: 0, z: 0 };
+      const q = view.project([pos.x, pos.y, pos.z], cam);
+      if (!q) continue;
+      const f = (view.h * 0.5) / Math.tan(view.fov / 2);
+      const r = Math.max(2, ((sp.size && sp.size.x || 0.2) / 2) * f / q[2]);
+      ctx.fillStyle = colCss(sp.color);
+      ctx.beginPath(); ctx.arc(q[0], q[1], Math.min(60, r), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // 文字最后画，避免被线盖住
+  for (const it of items) {
+    if (it.kind !== "text") continue;
+    const tx = it.obj;
+    const pos = (tx.pose && tx.pose.position) || { x: 0, y: 0, z: 0 };
+    const q = view.project([pos.x, pos.y, pos.z], cam);
+    if (!q) continue;
+    const size = Math.max(10, Math.min(16, tx.font_size || 12));
+    ctx.font = size + "px ui-monospace,Menlo,Consolas,sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.strokeText(tx.text || "", q[0], q[1]);
+    ctx.fillStyle = colCss(tx.color);
+    ctx.fillText(tx.text || "", q[0], q[1]);
+  }
+}
+
+/* ---------------------------------------------------------------- 图表 */
+function drawPnpPlot() {
+  const cvs = $("cvPnpPlot");
+  const ctx = cvs.getContext("2d");
+  const rect = cvs.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = rect.width, h = rect.height || 130;
+  if (cvs.width !== Math.round(w * dpr) || cvs.height !== Math.round(h * dpr)) {
+    cvs.width = Math.round(w * dpr); cvs.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#080b0e"; ctx.fillRect(0, 0, w, h);
+  const now = performance.now();
+  const winMs = 30000;
+  const hist = state.hist.filter(p => now - p.t <= winMs);
+  const padL = 42, padR = 8, padT = 8, padB = 16;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  let vals = [];
+  for (const p of hist) {
+    if (p.cam !== null) vals.push(p.cam);
+    if (p.gim !== null) vals.push(p.gim);
+    if (p.ekf !== null) vals.push(p.ekf);
+  }
+  let ymin = 0, ymax = 1;
+  if (vals.length) {
+    ymin = Math.min.apply(null, vals); ymax = Math.max.apply(null, vals);
+    const span = Math.max(0.05, ymax - ymin);
+    ymin -= span * 0.15; ymax += span * 0.15;
+    if (ymin < 0) ymin = 0;
+  }
+  // 网格与 Y 轴刻度
+  ctx.strokeStyle = "#1c262d"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#5f6d75"; ctx.font = "10px ui-monospace,Menlo,Consolas,monospace";
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let k = 0; k <= 3; k++) {
+    const y = padT + plotH * k / 3;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    const v = ymax - (ymax - ymin) * k / 3;
+    ctx.fillText(v.toFixed(2), padL - 4, y);
+  }
+  // X 轴时间刻度
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (let s = 0; s <= 30; s += 10) {
+    const x = padL + plotW * (1 - s / 30);
+    ctx.strokeStyle = "#161f25";
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    ctx.fillStyle = "#5f6d75";
+    ctx.fillText(s === 0 ? "now" : ("-" + s + "s"), x, padT + plotH + 2);
+  }
+  if (!hist.length) {
+    ctx.fillStyle = "#46535c"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("等待 /sentry/pnp_dist ...", padL + plotW / 2, padT + plotH / 2);
+    return;
+  }
+  const drawSeries = (key, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    let started = false;
+    for (const p of hist) {
+      const v = p[key];
+      if (v === null || !isFinite(v)) { started = false; continue; }
+      const x = padL + plotW * (1 - (now - p.t) / winMs);
+      const y = padT + plotH * (1 - (v - ymin) / (ymax - ymin));
+      if (!started) { ctx.moveTo(x, y); started = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  };
+  drawSeries("cam", "#ffd43b");
+  drawSeries("gim", "#ffa94d");
+  drawSeries("ekf", "#4dabf7");
+}
+
+/* ---------------------------------------------------------------- 主循环 */
+const visionView = new OrbitView($("cvVision"), { yaw: -2.35, pitch: 0.5, dist: 5.0, target: [0, 0, 0.35], fov: 55, grid: 4 });
+let lastFrame = 0, lastText = 0;
+function loop(ts) {
+  if (ts - lastFrame > 33) {
+    lastFrame = ts;
+    // ---- 视觉 3D ----
+    visionView.resize();
+    const camV = visionView.cameraBasis();
+    visionView.clear();
+    visionView.drawGroundGrid(camV);
+    drawScene(visionView, state.scene, camV);
+    // ---- PnP 曲线 ----
+    drawPnpPlot();
+  }
+  // 文本类面板限 4Hz，避免频繁重排
+  if (ts - lastText > 250) {
+    lastText = ts;
+    if (state.raw) $("rawJson").textContent = JSON.stringify(state.raw, null, 2);
+    if (state.pnp) $("pnpRaw").textContent = JSON.stringify(state.pnp, null, 2);
+    // 消息速率
+    const now = performance.now();
+    const dt = (now - state.lastRateT) / 1000;
+    if (dt >= 0.5) {
+      let total = 0;
+      for (const k in state.counts) total += state.counts[k];
+      const prevTotal = state.lastTotal || 0;
+      const rate = (total - prevTotal) / dt;
+      state.lastTotal = total;
+      state.lastRateT = now;
+      setPill("pillRate", rate > 0 ? "ok" : "", rate.toFixed(0) + " 条/s");
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ---------------------------------------------------------------- 初始化 */
+$("btnConn").addEventListener("click", () => {
+  if (state.ws && state.ws.readyState <= 1) disconnect(); else connect();
+});
+$("realDist").addEventListener("input", updateCalibErr);
+$("cmpSel").addEventListener("change", updateCalibErr);
+window.addEventListener("resize", () => { visionView.resize(); });
+window.addEventListener("keydown", (e) => { if (e.key === "r" || e.key === "R") { visionView.yaw = -2.35; visionView.pitch = 0.5; visionView.dist = 5.0; } });
+requestAnimationFrame(loop);
+// URL 参数可覆盖地址：viewer.html?ws=ws://192.168.1.50:8765
+const qs = new URLSearchParams(location.search);
+if (qs.get("ws")) $("wsUrl").value = qs.get("ws");
+connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,511 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""lidar_bridge.py —— 功能7 的雷达/建图/导航发布器
+
+数据链（全部真实值，没有任何仿真或占位）：
+  Livox Mid-360S ──UDP 56301──> livox_mid360.Receiver
+      └─ 每帧带真实收包时刻 stamp_ns
+          └─ slam2d.Mapper（ICP 定位 + 占据栅格）
+              └─ slam2d.Navigator（A* 路径 + 路径跟踪）
+                  └─> Foxglove WebSocket：
+                       /lidar/points   foxglove.PointCloud   （真实点云，map 系）
+                       /map/cells      foxglove.PointCloud   （真实障碍栅格）
+                       /map/image      foxglove.CompressedImage（占地图 + 路径 + 位姿）
+                       /nav/scene      foxglove.SceneUpdate   （位姿/路径/轨迹/目标）
+                       /nav/status     JSON                  （含 stamp/age，一眼看是不是新鲜数据）
+                       以及一堆数值曲线 topic
+
+时间戳规则（本功能的核心要求之一）：
+  * 每条消息的 header.timestamp 与 WS 帧时间戳都用"该数据所属点云帧的真实到达时刻"；
+  * /nav/status 额外给出 age_ms = 现在 - stamp，看界面是不是在放旧数据；
+  * 没有任何"用发布时刻冒充测量时刻"的地方。
+"""
+import base64
+import json
+import math
+import queue
+import socket
+import threading
+import time
+
+import numpy as np
+
+from nav_scene import build as build_nav_scene
+from slam2d import CENTER, RES, SIZE, Mapper, Navigator, rotation
+
+# foxglove.PointCloud 的 Field.type：1=uint8 2=int8 3=uint16 4=int16 5=uint32 6=int32 7=float32 8=float64
+F32 = 7
+
+# 只有 x/y/z 三个字段：3D 面板靠字段名识别坐标，多余的 intensity 需要配色设置才不会干扰
+POINT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "timestamp": {"type": "object", "properties": {
+            "sec": {"type": "integer"}, "nsec": {"type": "integer"}}},
+        "frame_id": {"type": "string"},
+        "pose": {"type": "object", "properties": {
+            "position": {"type": "object", "properties": {
+                "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}}},
+            "orientation": {"type": "object", "properties": {
+                "x": {"type": "number"}, "y": {"type": "number"},
+                "z": {"type": "number"}, "w": {"type": "number"}}}}},
+        "point_stride": {"type": "integer"},
+        "fields": {"type": "array", "items": {"type": "object", "properties": {
+            "name": {"type": "string"}, "offset": {"type": "integer"},
+            "type": {"type": "integer"}, "count": {"type": "integer"}}}},
+        # contentEncoding=base64 是必须的：Foxglove 见到它才会把字符串解成 Uint8Array
+        "data": {"type": "string", "contentEncoding": "base64"},
+    },
+}
+
+FIELDS3 = [{"name": "x", "offset": 0, "type": F32, "count": 1},
+           {"name": "y", "offset": 4, "type": F32, "count": 1},
+           {"name": "z", "offset": 8, "type": F32, "count": 1}]
+
+
+def _hdr(stamp_ns):
+    return {"sec": int(stamp_ns // 1_000_000_000), "nsec": int(stamp_ns % 1_000_000_000)}
+
+
+def encode_points(points, stamp_ns, frame_id="map"):
+    """(N,3) float32 → foxglove.PointCloud 消息体。点是自己算的，只做打包。"""
+    arr = np.ascontiguousarray(np.asarray(points, dtype=np.float32).reshape(-1, 3))
+    return {
+        "timestamp": _hdr(stamp_ns),
+        "frame_id": frame_id,
+        "pose": {"position": {"x": 0.0, "y": 0.0, "z": 0.0},
+                 "orientation": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}},
+        "point_stride": 12,
+        "fields": FIELDS3,
+        "data": base64.b64encode(arr.astype("<f4").tobytes()).decode(),
+    }
+
+
+def subsample(points, limit):
+    """超过 limit 就等间隔抽稀——抽的是真实点，不插值、不造点。"""
+    n = len(points)
+    if n <= limit:
+        return points
+    idx = np.linspace(0, n - 1, limit).astype(np.int64)
+    return points[idx]
+
+
+# --------------------------------------------------------------------- 地图渲染
+def render_map_png(mapper, nav, scale=2):
+    """占据栅格 + 路径 + 机器人 + 目标 → PNG。
+
+    颜色：未知=深灰、空闲=浅灰、障碍=近黑、路径=橙、机器人=青色箭头、目标=红圈。
+    栅格 grid[y][x]，y 向上；图像行向下，所以最后 flipud 一次。
+    """
+    import cv2
+
+    g = mapper.grid
+    img = np.full((SIZE, SIZE, 3), (46, 46, 52), np.uint8)     # 未知
+    img[g < 0] = (196, 200, 200)                                # 空闲
+    img[g > 0] = (18, 18, 20)                                   # 障碍
+
+    def to_px(pt):
+        c = (np.asarray(pt) / RES).round().astype(int) + CENTER
+        return int(c[0]), int(c[1])
+
+    if len(nav.path) >= 2:
+        pts = np.array([to_px(p) for p in nav.path], np.int32)
+        cv2.polylines(img, [pts], False, (255, 150, 40), 1, cv2.LINE_8)
+    if mapper.trail and len(mapper.trail) >= 2:
+        pts = np.array([to_px(p) for p in mapper.trail], np.int32)
+        cv2.polylines(img, [pts], False, (120, 90, 60), 1, cv2.LINE_8)
+    if nav.goal is not None:
+        gx, gy = to_px(nav.goal)
+        cv2.circle(img, (gx, gy), 4, (60, 60, 240), 1, cv2.LINE_AA)
+        cv2.drawMarker(img, (gx, gy), (60, 60, 240), cv2.MARKER_CROSS, 10, 1)
+
+    rx, ry = to_px(mapper.pose[:2])
+    heading = mapper.pose[2]
+    tip = (int(rx + 7 * math.cos(heading)), int(ry + 7 * math.sin(heading)))
+    cv2.arrowedLine(img, (rx, ry), tip, (230, 210, 60), 2, cv2.LINE_AA, tipLength=0.45)
+
+    # 原点十字（地图系原点 = 开机时的雷达位置）
+    cv2.drawMarker(img, (CENTER, CENTER), (90, 90, 90), cv2.MARKER_TILTED_CROSS, 9, 1)
+
+    img = np.flipud(img)  # 世界 +y 朝上 → 图像行号增大方向朝下
+    if scale != 1:
+        img = cv2.resize(img, (SIZE * scale, SIZE * scale), interpolation=cv2.INTER_NEAREST)
+    ok, buf = cv2.imencode(".png", img)
+    if not ok:
+        return None
+    return buf.tobytes()
+
+
+# --------------------------------------------------------------------- 发布器
+class LidarPublisher:
+    """把雷达/建图/导航真实数据推进 Foxglove 的 Hub。
+
+    hub 由 foxglove_sentry.py 提供（同一个 WebSocket 服务，不额外占端口）。
+    """
+
+    def __init__(self, hub, opts):
+        self.hub = hub
+        self.o = opts
+        self.mapper = Mapper()
+        self.nav = Navigator(clearance=opts.clearance)
+        self.receiver = None
+        self.stop = threading.Event()
+        self.last_stamp = 0
+        self.start_wall = time.time()
+        self.last_png_stamp = 0
+        self.last_cloud_stamp = 0
+        self.last_status = 0
+        self.last_ids = set()
+        self.frames_seen = 0
+        self.hz_hist = []
+        self.state = "等待雷达"
+        self.generation = 0
+        # ---- 导航下发（13 B 'S','N' 帧的唯一入口：C++ 才持有串口）
+        self.nav_out_seq = 0
+        self.nav_out_hz = 0.0
+        self.nav_out_mode = 0
+        self.nav_out_why = "未启动"
+        self.nav_out_vx = 0.0
+        self.nav_out_wz = 0.0
+        # 手动点动通道：(vx, wz, 到期 monotonic 时刻)。绕过规划器，给台架试底盘/
+        # 电控联调用；带死区超时，停发就自动停车。
+        self.manual = None
+        self.manual_seq = 0
+        self._manual_timeout_logged = False
+
+    # ---------------------------------------------------------------- 生命周期
+    def start(self):
+        if self.o.lidar:
+            from livox_mid360 import Receiver
+            self.receiver = Receiver(host=self.o.lidar_host, lidar=self.o.lidar_ip,
+                                     z_min=self.o.z_min, z_max=self.o.z_max)
+            self.receiver.start()
+            print("[lidar] 已启动探测（z 带 %.2f~%.2f m，净空 %.2f m）"
+                  % (self.o.z_min, self.o.z_max, self.o.clearance), flush=True)
+        threading.Thread(target=self._loop, name="lidar-pub", daemon=True).start()
+        threading.Thread(target=self._goal_udp, name="goal-udp", daemon=True).start()
+        if self.o.nav_port and self.o.nav_send:
+            threading.Thread(target=self._nav_out, name="nav-out", daemon=True).start()
+            print("[nav] 速度指令 → UDP 127.0.0.1:%d，%.0f Hz（上限 vx %.2f m/s，wz %.2f rad/s）"
+                  % (self.o.nav_port, self.o.nav_rate, self.o.nav_max_vx,
+                     self.o.nav_max_wz), flush=True)
+        else:
+            self.nav_out_why = ("已关闭（--no-nav-send）" if not self.o.nav_send
+                                else "已关闭（--nav-port 0）")
+            print("[nav] 不下发速度指令：%s" % self.nav_out_why, flush=True)
+        return self
+
+    def shutdown(self):
+        self.stop.set()
+        if self.receiver:
+            self.receiver.stop()
+
+    # ---------------------------------------------------------------- 目标入口
+    def set_goal_text(self, text):
+        """给 Foxglove 的 Publish 面板/UDP 用：{"x":1.5,"y":-0.4} / {"clear":true}"""
+        try:
+            j = json.loads(text) if isinstance(text, (str, bytes)) else dict(text)
+        except (ValueError, TypeError):
+            print("[nav] 目标 JSON 解析失败:", text, flush=True)
+            return False
+        # ---- 手动直发速度（不走规划器）------------------------------------
+        # {"vx":0.30,"wz":-0.20}            一次性点动，默认 300 ms 后自动停车
+        # {"vx":0.30,"wz":0,"ttl_ms":1000}  自定义保活时长（上限 3000 ms）
+        # {"stop":true}                     立刻停手动通道
+        # 为什么要 ttl：这是"丢掉最后一条停止指令"的兜底。持续发就用持续发的
+        # 方式（循环每 100 ms 发一次），不要靠一条大 ttl 走一路。
+        if "vx" in j or "wz" in j:
+            try:
+                vx = float(j.get("vx", 0.0))
+                wz = float(j.get("wz", 0.0))
+                ttl_ms = min(max(float(j.get("ttl_ms", 300.0)), 50.0), 3000.0)
+            except (TypeError, ValueError):
+                print("[nav] 手动速度需要数值 vx/wz:", text, flush=True)
+                return False
+            self.manual = (vx, wz, time.monotonic() + ttl_ms / 1e3)
+            self.manual_seq += 1
+            self._manual_timeout_logged = False
+            print("[nav] 手动速度 vx=%+.2f m/s wz=%+.2f rad/s（%.0f ms 后自动停车）"
+                  % (vx, wz, ttl_ms), flush=True)
+            return True
+        if j.get("stop"):
+            self.manual = None
+            print("[nav] 手动速度已停（车速按 mode=0 停，目标点未清）", flush=True)
+            return True
+        if j.get("clear"):
+            self.nav.clear()
+            print("[nav] 目标已清除", flush=True)
+            return True
+        try:
+            if "goal" in j:
+                gx, gy = float(j["goal"][0]), float(j["goal"][1])
+            else:
+                gx, gy = float(j["x"]), float(j["y"])
+        except (KeyError, TypeError, ValueError, IndexError):
+            print("[nav] 目标需要 x/y（米，map 系）:", text, flush=True)
+            return False
+        self.nav.set_goal((gx, gy))
+        print("[nav] 目标设为 (%.2f, %.2f)" % (gx, gy), flush=True)
+        return True
+
+    # ---------------------------------------------------------------- 导航下发
+    def _nav_command(self):
+        """算出这一拍要下发的 (mode, vx, wz, 说明)。
+
+        安全优先：
+          * 手动点动有最高优先级，但只在 ttl 内有效（台架试底盘用，不需要地图）；
+          * 没目标 / 没雷达 / 已到达 → mode=0（停车），不靠"上次的速度"继续走；
+          * 有目标才 mode=1，并在视觉侧再限幅一次（电控那边还有自己的限幅）。
+        """
+        # 手动点动优先：不经规划器，也不要求有地图/路径（台架就是要"没地图也能动"）。
+        # 超时立刻失效，随后按下面的常规逻辑（有目标继续导航，没目标停车）。
+        if self.manual is not None:
+            mvx, mwz, t_end = self.manual
+            left = t_end - time.monotonic()
+            if left > 0:
+                return (1,
+                        float(np.clip(mvx, -self.o.nav_max_vx, self.o.nav_max_vx)),
+                        float(np.clip(mwz, -self.o.nav_max_wz, self.o.nav_max_wz)),
+                        "手动 剩%.1fs" % left)
+            self.manual = None
+            if not self._manual_timeout_logged:
+                print("[nav] 手动速度超时 → 自动停车", flush=True)
+                self._manual_timeout_logged = True
+        if self.receiver is None:
+            return 0, 0.0, 0.0, "无雷达"
+        if self.nav.goal is None:
+            return 0, 0.0, 0.0, "无目标"
+        if math.isfinite(self.nav.dist) and self.nav.dist <= self.o.nav_arrive:
+            return 0, 0.0, 0.0, "已到达 %.2fm" % self.nav.dist
+        # 有目标但还没规划出路径（没地图 / 目标在未知区 / 净空不足）：
+        # 这时 nav.vx/nav.w 还是上一拍的残留或 0，绝不能发 mode=1 让电控以为是"正在导航"。
+        if len(self.nav.path) < 2:
+            return 0, 0.0, 0.0, "无路径（%s）" % (self.nav.guide or "未规划")
+        vx = float(np.clip(self.nav.vx, -self.o.nav_max_vx, self.o.nav_max_vx))
+        wz = float(np.clip(self.nav.w, -self.o.nav_max_wz, self.o.nav_max_wz))
+        return 1, vx, wz, "导航"
+
+    def _nav_out(self):
+        """20 Hz 把最新指令发给 C++（C++ 是串口唯一持有者，由它转成 'S','N' 帧）。
+
+        超时兜底在 C++ 侧（nav_timeout_ms，默认 500 ms）：本进程挂掉/卡住时，
+        C++ 会自己发停车帧，不需要这边保活心跳。
+        """
+        port = int(self.o.nav_port)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        target = ("127.0.0.1", port)
+        period = 1.0 / max(1.0, float(self.o.nav_rate))
+        last = time.monotonic()
+        n = 0
+        while not self.stop.is_set():
+            mode, vx, wz, why = self._nav_command()
+            self.nav_out_seq += 1
+            self.nav_out_mode, self.nav_out_why = mode, why
+            self.nav_out_vx, self.nav_out_wz = (vx, wz) if mode else (0.0, 0.0)
+            pkt = {"mode": mode, "vx": round(self.nav_out_vx, 3),
+                   "wz": round(self.nav_out_wz, 3), "seq": self.nav_out_seq & 0xFFFF}
+            try:
+                sock.sendto(json.dumps(pkt).encode(), target)
+            except OSError as e:
+                self.nav_out_why = "发送失败 %s" % e
+            n += 1
+            now = time.monotonic()
+            if now - last >= 1.0:
+                self.nav_out_hz = n / (now - last)
+                last, n = now, 0
+            self.stop.wait(period)
+
+    def _goal_udp(self):
+        port = self.o.goal_port
+        if not port:
+            return
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((self.o.goal_host, port))
+        except OSError as e:
+            print("[nav] 绑定目标端口 %d 失败: %s" % (port, e), flush=True)
+            return
+        s.settimeout(0.5)
+        print("[nav] 目标端口 UDP %d 已开（{\"x\":..,\"y\":..} 或 {\"clear\":true}）" % port, flush=True)
+        while not self.stop.is_set():
+            try:
+                data, _ = s.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            self.set_goal_text(data.decode("utf-8", "replace"))
+
+    # ---------------------------------------------------------------- 主循环
+    def _loop(self):
+        while not self.stop.is_set():
+            frame = None
+            if self.receiver is not None:
+                try:
+                    frame = self.receiver.frames.get(timeout=0.2)
+                except queue.Empty:
+                    frame = None
+                if frame is not None and frame["gen"] != self.generation:
+                    # 设备重连：地图与位姿必须重来，否则旧栅格会被新位置"掰弯"
+                    self.generation = frame["gen"]
+                    self.mapper = Mapper()
+                    self.nav.clear()
+                    print("[lidar] 设备代数 %d，重建地图" % self.generation, flush=True)
+            if frame is not None:
+                self._on_frame(frame)
+            else:
+                self._on_idle()
+            time.sleep(0.001)
+
+    def _on_idle(self):
+        """没有新点云：只报状态，绝不重发旧点云/旧图（那才是假数据）。"""
+        now = time.time()
+        age = (now - self.last_stamp / 1e9) if self.last_stamp else float("inf")
+        if self.receiver is not None:
+            self.state = ("点云中断 %.1fs" % age) if age < 60 else "等待雷达"
+        if now - self.last_status >= 1.0:
+            self.last_status = now
+            self.hub.push("/lidar/online", 0, time.time_ns())
+            # stamp 保持"最后一次真实点云的时刻"，从来没来过就是 0 —— 不拿当前时间冒充测量时刻
+            self._publish_status(self.last_stamp, age, stale=True)
+
+    def _on_frame(self, frame):
+        stamp = int(frame["stamp_ns"])
+        pts3 = frame["pts3d"]        # Mapper 内部取 [:, :2] 做 2D 投影，这里不用再切
+
+        info = self.mapper.update(pts3)
+        self.last_stamp = stamp
+        self.frames_seen += 1
+        self.hz_hist.append(stamp / 1e9)
+        if len(self.hz_hist) > 40:
+            self.hz_hist.pop(0)
+        hz = 0.0
+        if len(self.hz_hist) >= 2:
+            span = self.hz_hist[-1] - self.hz_hist[0]
+            if span > 0:
+                hz = (len(self.hz_hist) - 1) / span
+
+        # ---- 导航：定位成功才跟踪路径，定位失败就停车（不给基于旧位姿的指令）
+        if info["ok"]:
+            self.nav.tick(self.mapper)
+            self.state = "导航中" if self.nav.goal is not None else "建图中"
+        else:
+            self.nav.vx = self.nav.w = 0.0
+            self.state = "定位暂停"
+
+        # ---- 点云（真实点，转到 map 系；抽稀到 cloud_max 点）
+        if (stamp - self.last_cloud_stamp) >= 1e9 / max(self.o.cloud_fps, 1) and len(pts3):
+            self.last_cloud_stamp = stamp
+            # 与 slam2d 里同一套旋转：lidar->map 是 pts @ R(yaw) + t
+            world = pts3[:, :2] @ rotation(float(self.mapper.pose[2])) + self.mapper.pose[:2]
+            cloud = np.column_stack((world, pts3[:, 2]))
+            cloud = subsample(cloud, self.o.cloud_max)
+            self.hub.publish("/lidar/points", encode_points(cloud, stamp),
+                             ts_ns=stamp, schema_name="foxglove.PointCloud",
+                             schema_obj=POINT_SCHEMA)
+
+        # ---- 障碍栅格（真实被命中的格子，2 Hz 足够）
+        if (stamp - self.last_png_stamp) >= 1e9 / max(self.o.map_fps, 1):
+            self.last_png_stamp = stamp
+            rows, cols = np.nonzero(self.mapper.grid > 0)   # rows=y  cols=x
+            if len(rows):
+                cells = np.column_stack(((cols - CENTER) * RES, (rows - CENTER) * RES,
+                                         np.full(len(rows), 0.05)))
+                self.hub.publish("/map/cells", encode_points(subsample(cells, 6000), stamp),
+                                 ts_ns=stamp, schema_name="foxglove.PointCloud",
+                                 schema_obj=POINT_SCHEMA)
+            png = render_map_png(self.mapper, self.nav, scale=self.o.map_scale)
+            if png:
+                self.hub.publish("/map/image", {
+                    "timestamp": _hdr(stamp), "frame_id": "map", "format": "png",
+                    "data": base64.b64encode(png).decode(),
+                }, ts_ns=stamp, schema_name="foxglove.CompressedImage",
+                    schema_obj=_IMAGE_SCHEMA_HOLDER[0])
+
+        # ---- 3D 导航场景（每帧，8Hz）
+        scene = build_nav_scene(stamp, self.mapper.pose, self.nav.path, self.mapper.trail,
+                               self.nav.goal)
+        ids = {e["id"] for e in scene["entities"]}
+        scene["deletions"] = sorted(self.last_ids - ids)
+        self.last_ids = ids
+        self.hub.publish("/nav/scene", scene, ts_ns=stamp, schema_name="foxglove.SceneUpdate")
+
+        # ---- 数值曲线（每条都对应一次真实匹配）
+        push = self.hub.push
+        if info["ok"]:
+            push("/lidar/pts", info["pts"], stamp)
+            push("/lidar/matched", info["matched"], stamp)
+            push("/lidar/icp_iters", info["iters"], stamp)
+            push("/lidar/icp_ms", info["ms"], stamp)
+            if info["res"] == info["res"]:          # 不是 nan
+                push("/lidar/icp_res", info["res"], stamp)
+            push("/slam/x", float(self.mapper.pose[0]), stamp)
+            push("/slam/y", float(self.mapper.pose[1]), stamp)
+            push("/slam/yaw_deg", math.degrees(float(self.mapper.pose[2])), stamp)
+            push("/slam/step_m", math.hypot(info["dx"], info["dy"]), stamp)
+        push("/lidar/hz", hz, stamp)
+        push("/lidar/online", 1, stamp)
+        if math.isfinite(self.nav.dist):      # 没目标/刚设目标时是 nan，不推（推 nan 会被 JSON.parse 拒掉）
+            push("/nav/dist_m", self.nav.dist, stamp)
+        push("/nav/path_m", self.nav.path_len, stamp)
+        push("/nav/vx", self.nav.vx, stamp)
+        push("/nav/w", self.nav.w, stamp)
+
+        # ---- 状态（2 Hz）
+        now = time.time()
+        if now - self.last_status >= 0.5:
+            self.last_status = now
+            self._publish_status(stamp, now - stamp / 1e9, stale=False)
+
+    def _publish_status(self, stamp, age, stale=False):
+        st = self.mapper.stats()
+        goal = self.nav.goal
+        # ⚠ 不能把 inf/nan 塞进 JSON：Foxglove 用 JSON.parse，
+        #   {"age_ms": Infinity} 会让整条消息解析失败、RawMessages 直接空白。
+        #   没有测量过就给 null，让界面自己显示 "—"。
+        age_ms = round(age * 1e3, 1) if math.isfinite(age) else None
+        stamp_iso = (time.strftime("%H:%M:%S", time.localtime(stamp / 1e9)) + ".%03d"
+                     % (int(stamp) // 1_000_000 % 1000)) if stamp else ""
+        self.hub.publish("/nav/status", {
+            "stamp_ns": int(stamp),
+            "stamp_iso": stamp_iso,
+            "now_ns": time.time_ns(),
+            "age_ms": age_ms,
+            "stale": bool(stale),
+            "state": self.state,
+            "lidar_status": (self.receiver.status if self.receiver else "未启用雷达"),
+            "gen": self.generation,
+            "frames": self.frames_seen,
+            "map_frames": st["frames"],
+            "cells_obs": st["cells_obs"],
+            "cells_free": st["cells_free"],
+            "pose": [round(float(v), 3) for v in self.mapper.pose],
+            "goal": None if goal is None else [round(float(goal[0]), 2), round(float(goal[1]), 2)],
+            "goal_dist": (None if goal is None or not math.isfinite(self.nav.dist)
+                          else round(float(self.nav.dist), 2)),
+            "path_len": round(float(self.nav.path_len), 2),
+            "vx": round(float(self.nav.vx), 3),
+            "w": round(float(self.nav.w), 3),
+            "guide": self.nav.guide,
+            # 实际往 C++ 发了什么（C++ 那边还会再限幅一次，最终值看 /sentry/nav_*）
+            "nav_tx_mode": self.nav_out_mode,
+            "nav_tx_vx": round(float(self.nav_out_vx), 3),
+            "nav_tx_wz": round(float(self.nav_out_wz), 3),
+            "nav_tx_hz": round(float(self.nav_out_hz), 1),
+            "nav_tx_seq": self.nav_out_seq,
+            "nav_why": self.nav_out_why,
+            # 手动点动通道状态：1 = 正在执行手动速度，left_ms = 还能持续多久
+            "nav_manual": 1 if self.manual is not None else 0,
+            "nav_manual_seq": self.manual_seq,
+            "nav_manual_left_ms": (round((self.manual[2] - time.monotonic()) * 1e3, 0)
+                                   if self.manual is not None else 0),
+        }, ts_ns=int(stamp) if stamp else time.time_ns())
+
+
+# 图像 schema 由调用方（foxglove_sentry.py）注入，避免两处定义漂移
+_IMAGE_SCHEMA_HOLDER = [None]
+
+
+def set_image_schema(schema):
+    _IMAGE_SCHEMA_HOLDER[0] = schema

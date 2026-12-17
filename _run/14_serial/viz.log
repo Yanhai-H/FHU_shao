@@ -1,0 +1,16 @@
+[v14] 通道描述：/sentry/raw=(空)，/sentry/pnp=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate
+[v14] Foxglove WebSocket: ws://127.0.0.1:8765
+[v14] UDP 9870 已绑定（plot）
+[v14] UDP 9874 已绑定（raw）
+[v14] 就绪：Foxglove 打开 ws://127.0.0.1:8765
+[v14] 通信: 上行 43 B 'S','P' (GimbalToVision) / 下行 29 B 'S','P' (VisionToGimbal)；无雷达、无导航帧
+[v14] 控制文件: /home/feihu/sp_vision_25/_run/14_serial/control.json（Publish 面板发 /tuning 即可热调参）
+[v14] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
+[v14] UDP 9875 已绑定（ann）
+[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0
+[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0
+[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0
+[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0
+[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0
+[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0
+[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0

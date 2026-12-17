@@ -77,9 +77,14 @@ use_roi: false
  
 image_width: 3072
 image_height: 2048
-# image_width: 3072
-# image_height: 2048
+# image_width: 1920
+# image_height: 1080s
 # 3072 / 2048
+# 1920   1080
+
+
+
+
 
 # 物理视场角（度），decider 用来把像素坐标归一化成角度（decider.cpp:114）。
 # 这几个数必须和真实镜头/分辨率匹配，否则全向感知算出来的转角是错的。

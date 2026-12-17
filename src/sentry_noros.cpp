@@ -372,6 +372,15 @@ struct Control
   // 相机
   double exposure_ms = -1;
   double gain = -1;
+  // 功能13：相机 USB 传输上限（MB/s）/ 帧率上限（fps）
+  //   -1 = 不改（沿用 yaml 初始值），0 = 最大（关闭吞吐限制 / 自动最大帧率），>0 = 指定值
+  double cam_throughput_mbs = -1;
+  double cam_max_fps = -1;
+  // 功能13：相机 ROI 分辨率（只支持 ROI 裁切的后端，如海康）
+  //   -1 = 不改（沿用 yaml 的 usb_roi_width/height 或相机当前值），
+  //   0 = 该维全幅，>0 = 指定宽高（居中裁切；帧率随行数减少而提高）
+  int cam_roi_w = -1;
+  int cam_roi_h = -1;
 
   // 运行
   int mode_override = -1;   // -1 跟随电控，0/1 强制
@@ -463,6 +472,10 @@ bool apply_control(const std::string & text, Control & c, bool log_it)
   if (j.contains("camera") && j["camera"].is_object()) {
     c.exposure_ms = pick(j["camera"], "exposure_ms", c.exposure_ms);
     c.gain = pick(j["camera"], "gain", c.gain);
+    c.cam_throughput_mbs = pick(j["camera"], "throughput_mbs", c.cam_throughput_mbs);
+    c.cam_max_fps = pick(j["camera"], "max_fps", c.cam_max_fps);
+    c.cam_roi_w = int(pick(j["camera"], "roi_w", c.cam_roi_w));
+    c.cam_roi_h = int(pick(j["camera"], "roi_h", c.cam_roi_h));
   }
 
   auto & tn = auto_aim::tuning();
@@ -481,10 +494,10 @@ bool apply_control(const std::string & text, Control & c, bool log_it)
   if (log_it) {
     tools::logger()->info(
       "[ctl] conf={:.2f} ekf(v1={:.0f},v2={:.0f},R×{:.2f}) 偏角(yaw{:.2f}°,pitch{:.2f}°) "
-      "门限={:.1f}° 模式覆盖={} 开火={} 图像={:.0f}fps/{}q/{}px",
+      "门限={:.1f}° 模式覆盖={} 开火={} 图像={:.0f}fps/{}q/{}px 相机ROI={}x{}",
       c.yolo_conf, c.ekf_accel_var, c.ekf_angular_var, c.ekf_meas_scale, c.yaw_offset_deg,
       c.pitch_offset_deg, c.shoot_gate_deg, c.mode_override, c.fire_enable, c.img_fps,
-      c.jpeg_quality, c.img_max_side);
+      c.jpeg_quality, c.img_max_side, c.cam_roi_w, c.cam_roi_h);
   }
   return true;
 }
@@ -643,6 +656,12 @@ int main(int argc, char * argv[])
     auto text = slurp(control_path);
     if (!text.empty() && apply_control(text, ctl, true)) ctl_text = text;
   }
+  // 功能13：启动时 control.json 里若已经写了相机传输参数，立刻生效一次
+  // （循环里只在文本变化时才重新解析，初始值不会触发）
+  if (camera && ctl.cam_throughput_mbs >= 0) camera->set_throughput_limit(ctl.cam_throughput_mbs);
+  if (camera && ctl.cam_max_fps >= 0) camera->set_max_fps(ctl.cam_max_fps);
+  if (camera && (ctl.cam_roi_w >= 0 || ctl.cam_roi_h >= 0))
+    camera->set_roi(std::max(0, ctl.cam_roi_w), std::max(0, ctl.cam_roi_h));
   fs::create_directories(control_path.parent_path().empty() ? fs::path(".") : control_path.parent_path());
 
   tools::logger()->info("================================================");
@@ -660,6 +679,10 @@ int main(int argc, char * argv[])
       "[nav] 帧模式=合并 38 B 'S','X'：云台 + 导航同一个包，%.0f Hz 一次 write"
       "（电控必须已支持 'S','X'；未改前改 control.json 的 frame_mode 为 legacy 回退）",
       ctl.nav_rate_hz);
+  } else if (!nav_link) {
+    // 功能14 场景：没有导航链路（--nav-port=0）→ 只发 29 B 云台帧
+    tools::logger()->info(
+      "[nav] 帧模式=仅云台：只发 29 B 'S','P' 云台帧（无导航链路，不发 13 B 'S','N' / 38 B 'S','X'）");
   } else {
     tools::logger()->info(
       "[nav] 帧模式=分离：29 B 'S','P' 云台帧 + 13 B 'S','N' 导航帧，两次 write");
@@ -715,6 +738,11 @@ int main(int argc, char * argv[])
         if (apply_control(text, ctl, true)) ctl_text = text;
         if (camera && ctl.exposure_ms > 0) camera->set_exposure_ms(ctl.exposure_ms);
         if (camera && ctl.gain > 0) camera->set_gain(ctl.gain);
+        if (camera && ctl.cam_throughput_mbs >= 0)
+          camera->set_throughput_limit(ctl.cam_throughput_mbs);
+        if (camera && ctl.cam_max_fps >= 0) camera->set_max_fps(ctl.cam_max_fps);
+        if (camera && (ctl.cam_roi_w >= 0 || ctl.cam_roi_h >= 0))
+          camera->set_roi(std::max(0, ctl.cam_roi_w), std::max(0, ctl.cam_roi_h));
       }
     }
 
@@ -799,6 +827,32 @@ int main(int argc, char * argv[])
     auto armors = yolo.detect(img);
     const auto t_yolo1 = std::chrono::steady_clock::now();
     auto targets = tracker.track(armors, img_t);
+
+    // ---- 4b. PnP 原始解算结果（不经过 EKF）----
+    // tracker.track() 里对目标装甲板调了 solver.solve()，solvePnP 的 tvec 已存在
+    // armor.xyz_in_camera 里。这里快照下来，后面写进 JSON 给"测标定准不准"用：
+    //   pnp_dist        = ||tvec|| = 相机光心→装甲板中心（m）
+    //   pnp_gimbal_dist = ||xyz_in_gimbal|| = 云台原点→装甲板中心（m）
+    struct PnpHit
+    {
+      double d_cam, d_gimbal;
+      Eigen::Vector3d gimbal, world;
+      int name, type;
+      double conf;
+    };
+    std::vector<PnpHit> pnp_hits;
+    for (const auto & a : armors) {
+      if (!a.pnp_valid) continue;
+      PnpHit h;
+      h.d_cam = a.pnp_dist;
+      h.d_gimbal = a.xyz_in_gimbal.norm();
+      h.gimbal = a.xyz_in_gimbal;
+      h.world = a.xyz_in_world;
+      h.name = int(a.name);
+      h.type = int(a.type);
+      h.conf = a.confidence;
+      pnp_hits.push_back(h);
+    }
 
     io::Command command{false, false, 0, 0};
     const auto & first = targets.empty() ? nullptr : &targets.front();
@@ -1004,6 +1058,33 @@ int main(int argc, char * argv[])
     d["mode_str"] = mode_i == 1 ? "AUTO_AIM" : "IDLE";
     d["serial_ok"] = serial_live;
     d["camera_ok"] = got_frame;
+    // ---- 功能13：相机 USB 链路 / 吞吐 / 帧率（UI 面板与 Foxglove 曲线用）
+    {
+      io::CameraStats cs;
+      const bool ok = camera && camera->stats(cs) && cs.valid;
+      d["cam_valid"] = ok;
+      d["cam_usb_mbps"] = ok ? cs.usb_speed_mbps : 0;
+      d["cam_usb_gen"] = ok ? cs.usb_gen : std::string();
+      d["cam_link_mbps"] = ok ? cs.link_speed_mbps : 0;
+      d["cam_tp_limit"] = ok ? cs.tp_limit_mbs : 0.0;
+      d["cam_tp_min"] = ok ? cs.tp_min_mbs : 0.0;
+      d["cam_tp_max"] = ok ? cs.tp_max_mbs : 0.0;
+      d["cam_tp_mode"] = ok ? cs.tp_mode : -1;
+      d["cam_tp_mode_str"] = ok ? cs.tp_mode_str : std::string();
+      d["cam_tp_unit"] = ok ? cs.tp_unit : std::string();
+      d["cam_fps_set"] = ok ? cs.fps_set : 0.0;
+      d["cam_fps_min"] = ok ? cs.fps_min : 0.0;
+      d["cam_fps_max"] = ok ? cs.fps_max : 0.0;
+      d["cam_fps_result"] = ok ? cs.fps_result : 0.0;
+      d["cam_fps_enable"] = (ok && cs.fps_enable) ? 1 : 0;
+      d["cam_payload"] = ok ? cs.payload_bytes : 0;
+      d["cam_payload_mb"] = ok ? cs.payload_bytes / 1048576.0 : 0.0;
+      d["cam_pixfmt"] = ok ? cs.pixel_format : 0u;
+      d["cam_width"] = ok ? cs.width : 0;
+      d["cam_height"] = ok ? cs.height : 0;
+      d["cam_capture_fps"] = ok ? cs.capture_fps : 0.0;
+      d["cam_bandwidth_mbs"] = ok ? cs.bandwidth_mbps : 0.0;
+    }
     d["rx_hz"] = rx_hz;
     d["bullet_speed"] = bullet_speed;
     d["bullet_count"] = int(gs.bullet_count);
@@ -1043,6 +1124,53 @@ int main(int argc, char * argv[])
       }
     } else {
       d["armor_count"] = 0;
+    }
+
+    // ---- PnP 原始解算距离（不经过 EKF，用于核对内参/手眼标定）----
+    {
+      int best_i = -1;
+      for (int i = 0; i < int(pnp_hits.size()); ++i) {
+        if (best_i < 0 || pnp_hits[i].d_cam < pnp_hits[best_i].d_cam) best_i = i;
+      }
+      d["pnp_count"] = int(pnp_hits.size());
+      if (best_i >= 0) {
+        const auto & h = pnp_hits[best_i];
+        d["pnp_dist"] = h.d_cam;                 // 相机光心→装甲板中心 (m)
+        d["pnp_gimbal_dist"] = h.d_gimbal;       // 云台原点→装甲板中心 (m)
+        d["pnp_gimbal_x"] = h.gimbal[0];
+        d["pnp_gimbal_y"] = h.gimbal[1];
+        d["pnp_gimbal_z"] = h.gimbal[2];
+        d["pnp_world_x"] = h.world[0];
+        d["pnp_world_y"] = h.world[1];
+        d["pnp_world_z"] = h.world[2];
+      } else {
+        d["pnp_dist"] = 0.0;
+        d["pnp_gimbal_dist"] = 0.0;
+        d["pnp_gimbal_x"] = 0.0;
+        d["pnp_gimbal_y"] = 0.0;
+        d["pnp_gimbal_z"] = 0.0;
+        d["pnp_world_x"] = 0.0;
+        d["pnp_world_y"] = 0.0;
+        d["pnp_world_z"] = 0.0;
+      }
+      json arr = json::array();
+      for (size_t i = 0; i < pnp_hits.size() && i < 4; ++i) {
+        const auto & h = pnp_hits[i];
+        arr.push_back({
+          {"dist_cam", h.d_cam},
+          {"dist_gimbal", h.d_gimbal},
+          {"gx", h.gimbal[0]},
+          {"gy", h.gimbal[1]},
+          {"gz", h.gimbal[2]},
+          {"wx", h.world[0]},
+          {"wy", h.world[1]},
+          {"wz", h.world[2]},
+          {"name", h.name},
+          {"type", h.type},
+          {"conf", h.conf},
+        });
+      }
+      d["pnp_armors"] = arr;
     }
 
     // AimPoint 在库里是 POD 且没有默认初始化：没调用过 aim() 时整块是脏内存，

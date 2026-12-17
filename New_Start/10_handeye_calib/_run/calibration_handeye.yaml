@@ -1,0 +1,19 @@
+# 由 prepare_config.py 生成  2026-12-16 19:37:13
+# 来源: base=/home/feihu/sp_vision_25/configs/calibration.yaml
+#       内参=/home/feihu/sp_vision_25/configs/sentry.yaml
+# 手眼标定直接读本文件；不要手改，改完重新跑 start.sh 即可。
+pattern_cols: 7
+pattern_rows: 7
+center_distance_mm: 10.0
+R_gimbal2imubody: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+camera_matrix: [2636.89294, 0.0, 1576.85125, 0.0, 2639.29028, 1032.97424, 0.0, 0.0, 1.0]
+distort_coeffs: [-0.091393, 0.177761, -0.001165, 0.006051, 0.0]
+exposure_ms: 3
+gain: 10.0
+vid_pid: "2bdf:0001"
+quaternion_canid: 1
+bullet_speed_canid: 272
+send_canid: 255
+can_interface: "can0"
+camera_name: "hikrobot"
+com_port: "/dev/gimbal"

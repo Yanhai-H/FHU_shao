@@ -100,6 +100,12 @@ struct Armor
 
   Eigen::Vector3d xyz_in_gimbal;  // 单位：m
   Eigen::Vector3d xyz_in_world;   // 单位：m
+  // ---- PnP（Solver::solve）原始解算结果：给"测标定准不准"用 ----
+  // xyz_in_camera 就是 solvePnP 的 tvec（装甲板中心在相机系，m）；
+  // pnp_dist = ||tvec|| = 相机光心到装甲板中心的直线距离（不经过 EKF/手眼平移）。
+  Eigen::Vector3d xyz_in_camera = Eigen::Vector3d::Zero();
+  double pnp_dist = 0.0;
+  bool pnp_valid = false;
   Eigen::Vector3d ypr_in_gimbal;  // 单位：rad
   Eigen::Vector3d ypr_in_world;   // 单位：rad
   Eigen::Vector3d ypd_in_world;   // 球坐标系

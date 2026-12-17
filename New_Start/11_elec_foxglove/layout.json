@@ -1,0 +1,494 @@
+{
+  "configById": {
+    "3D!attitude": {
+      "general": {},
+      "cameraState": {
+        "distance": 2.6,
+        "perspective": true,
+        "phi": 58.0,
+        "thetaOffset": 30.0,
+        "target": [
+          0,
+          0,
+          0.05
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 40.0,
+        "near": 0.1,
+        "far": 3000.0
+      },
+      "followMode": "follow-pose",
+      "followTf": "gimbal_link",
+      "scene": {
+        "transforms": {
+          "showLabel": false
+        }
+      },
+      "transforms": {},
+      "topics": {
+        "/elec/scene": {
+          "visible": true,
+          "showOutlines": false
+        }
+      },
+      "layers": {
+        "grid_layer": {
+          "visible": false,
+          "frameLocked": true,
+          "label": "Grid",
+          "layerId": "foxglove.Grid",
+          "frameId": "world",
+          "size": 10,
+          "divisions": 10,
+          "lineWidth": 1,
+          "color": "#248eff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    },
+    "3D!world": {
+      "general": {},
+      "cameraState": {
+        "distance": 4.2,
+        "perspective": true,
+        "phi": 62.0,
+        "thetaOffset": 30.0,
+        "target": [
+          0,
+          0,
+          0.1
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45.0,
+        "near": 0.05,
+        "far": 100.0
+      },
+      "followMode": "follow-pose",
+      "followTf": "world",
+      "scene": {
+        "transforms": {
+          "showLabel": false
+        }
+      },
+      "transforms": {},
+      "topics": {
+        "/elec/scene": {
+          "visible": true,
+          "showOutlines": false
+        }
+      },
+      "layers": {
+        "grid_layer": {
+          "visible": false,
+          "frameLocked": true,
+          "label": "Grid",
+          "layerId": "foxglove.Grid",
+          "frameId": "world",
+          "size": 10,
+          "divisions": 10,
+          "lineWidth": 1,
+          "color": "#248eff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    },
+    "Plot!angle": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/elec/yaw_deg.data",
+          "enabled": true,
+          "label": "yaw (°)",
+          "color": "#ffd43b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/elec/pitch_deg.data",
+          "enabled": true,
+          "label": "pitch (°)",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "deg",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!rate": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/elec/yaw_vel.data",
+          "enabled": true,
+          "label": "yaw_vel (rad/s)",
+          "color": "#ff6b6b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/elec/pitch_vel.data",
+          "enabled": true,
+          "label": "pitch_vel (rad/s)",
+          "color": "#69db7c",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "rad/s",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!quat": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/elec/qw.data",
+          "enabled": true,
+          "label": "qw",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/elec/qx.data",
+          "enabled": true,
+          "label": "qx",
+          "color": "#ff6b6b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/elec/qy.data",
+          "enabled": true,
+          "label": "qy",
+          "color": "#69db7c",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/elec/qz.data",
+          "enabled": true,
+          "label": "qz",
+          "color": "#ffd43b",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "quat",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!ballistic": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/elec/bullet_speed.data",
+          "enabled": true,
+          "label": "弹速 (m/s)",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/elec/bullet_count.data",
+          "enabled": true,
+          "label": "累计弹数",
+          "color": "#e599f7",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "m/s / 发",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!mode": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/elec/mode.data",
+          "enabled": true,
+          "label": "mode",
+          "color": "#38d9a9",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "mode",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!link": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/elec/rx_hz.data",
+          "enabled": true,
+          "label": "收帧频率 (Hz)",
+          "color": "#38d9a9",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/elec/dt_ms.data",
+          "enabled": true,
+          "label": "帧间隔 (ms)",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "Hz / ms",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Plot!qnorm": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/elec/q_norm.data",
+          "enabled": true,
+          "label": "|q|",
+          "color": "#ffd43b",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "|q|",
+      "legend": {
+        "position": "floating"
+      }
+    },
+    "Indicator!link": {
+      "path": "/elec/link.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#37b24d",
+          "label": "LINK"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#c92a2a",
+          "label": "NO DATA"
+        }
+      ],
+      "fontSize": 18,
+      "style": "circle"
+    },
+    "Indicator!aim": {
+      "path": "/elec/aim.data",
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO DATA",
+      "rules": [
+        {
+          "operator": "=",
+          "value": true,
+          "rawValue": true,
+          "color": "#f76707",
+          "label": "AUTO_AIM"
+        },
+        {
+          "operator": "=",
+          "value": false,
+          "rawValue": false,
+          "color": "#495057",
+          "label": "IDLE/BUFF"
+        }
+      ],
+      "fontSize": 20,
+      "style": "bulb"
+    },
+    "RawMessages!raw": {
+      "topicPath": "/elec/raw",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "fontSize": 11
+    },
+    "RawMessages!status": {
+      "topicPath": "/elec/status",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "fontSize": 11
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1.0
+  },
+  "layout": {
+    "first": {
+      "first": {
+        "first": "Plot!angle",
+        "second": "3D!attitude",
+        "direction": "column",
+        "splitPercentage": 40
+      },
+      "second": {
+        "first": {
+          "first": "Plot!link",
+          "second": "RawMessages!status",
+          "direction": "column",
+          "splitPercentage": 46
+        },
+        "second": {
+          "first": "3D!world",
+          "second": "Plot!quat",
+          "direction": "column",
+          "splitPercentage": 58
+        },
+        "direction": "row",
+        "splitPercentage": 43.333333333333336
+      },
+      "direction": "row",
+      "splitPercentage": 40
+    },
+    "second": {
+      "first": {
+        "first": "Plot!rate",
+        "second": {
+          "first": "Plot!ballistic",
+          "second": {
+            "first": "Plot!mode",
+            "second": "Plot!qnorm",
+            "direction": "row",
+            "splitPercentage": 50.0
+          },
+          "direction": "row",
+          "splitPercentage": 33.333333333333336
+        },
+        "direction": "row",
+        "splitPercentage": 25.0
+      },
+      "second": {
+        "first": {
+          "first": "Indicator!link",
+          "second": "Indicator!aim",
+          "direction": "row",
+          "splitPercentage": 50.0
+        },
+        "second": "RawMessages!raw",
+        "direction": "row",
+        "splitPercentage": 22
+      },
+      "direction": "column",
+      "splitPercentage": 76
+    },
+    "direction": "column",
+    "splitPercentage": 54
+  }
+}

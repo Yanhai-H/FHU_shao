@@ -1,0 +1,36 @@
+/usr/lib/python3/dist-packages/scipy/__init__.py:146: UserWarning: A NumPy version >=1.17.3 and <1.25.0 is required for this version of SciPy (detected version 1.26.4
+  warnings.warn(f"A NumPy version >={np_minversion} and <{np_maxversion}"
+[v7] 通道描述：/sentry/raw=(空)，/sentry/pnp=(空)，/cam/stats=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate，/lidar/points=foxglove.PointCloud(+schema 701B)，/map/cells=foxglove.PointCloud(+schema 701B)，/map/image=foxglove.CompressedImage(+schema 236B)，/nav/scene=foxglove.SceneUpdate，/nav/status=(空)
+[v7] Foxglove WebSocket: ws://127.0.0.1:8765
+[lidar] 已启动探测（z 带 -0.25~0.65 m，净空 0.28 m）
+[nav] 目标端口 UDP 9876 已开（{"x":..,"y":..} 或 {"clear":true}）
+[nav] 速度指令 → UDP 127.0.0.1:9877，20 Hz（上限 vx 0.80 m/s，wz 1.50 rad/s）
+[v7] UDP 9870 已绑定（plot）
+[v7] UDP 9874 已绑定（raw）
+[v7] 就绪：Foxglove 打开 ws://127.0.0.1:8765
+[v7] 雷达: 开启（目标点 UDP 9876，Publish 面板发 /nav/goal）
+[v7] 控制文件: /home/feihu/sp_vision_25/_run/13_usbmax/control.json（Publish 面板发 /tuning 即可热调参）
+[v7] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
+[v7] UDP 9875 已绑定（ann）
+[v7] + 客户端 127.0.0.1:46938（共 1）
+[v7]   127.0.0.1 订阅 20 路（新增 20）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw, /lidar/points, /map/cells, /map/image, /nav/scene, /nav/status, /lidar/online
+[v7]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
+[v7]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
+[v7] + 客户端 127.0.0.1:33860（共 2）
+[v7]   127.0.0.1 订阅 20 路（新增 20）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw, /lidar/points, /map/cells, /map/image, /nav/scene, /nav/status, /lidar/online
+[v7]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
+[v7]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
+[v7] 图像正常：已发 252 帧、界面订阅 4 路；若还是看不到，就是面板太小/被折叠，或客户端解码报错（贴这段日志）
+[v7] 统计: plot=534 img=130/130 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=1120 img=267/266 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=1703 img=404/404 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=2275 img=539/539 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=2854 img=674/674 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=3430 img=811/811 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=4000 img=948/948 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=4583 img=1084/1084 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=5155 img=1219/1219 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=5731 img=1355/1355 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=6311 img=1492/1492 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=6888 img=1627/1627 客户端=2 通道=74 图像订阅=4
+[v7] 统计: plot=7468 img=1763/1763 客户端=2 通道=74 图像订阅=4

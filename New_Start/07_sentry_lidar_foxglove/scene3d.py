@@ -272,6 +272,35 @@ class SceneBuilder:
             ln("cam_to_target", [cam, (tx, ty, tz)],
                _color(0.3, 0.9, 0.9, 0.25), 1.0, 1)
 
+        # ---- 8. PnP 原始解算的装甲板中心（黄十字 + 相机距离标签）----------
+        # 与上面的红色 armor 立方体（EKF 预测）区分开：黄色是每帧 solvePnP 直接
+        # 解出的装甲板中心，用来对照实测距离检查内参/手眼标定准不准。
+        pnp_hits = j.get("pnp_armors") or []
+        if isinstance(pnp_hits, list) and pnp_hits:
+            for idx, hit in enumerate(pnp_hits[:4]):
+                try:
+                    px = float(hit["wx"])
+                    py = float(hit["wy"])
+                    pz = float(hit["wz"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                d = 0.10 if idx == 0 else 0.07
+                col = _color(1.0, 0.95, 0.15, 0.95 if idx == 0 else 0.55)
+                ln("pnp_armor%d" % idx, [
+                    (px - d, py, pz), (px + d, py, pz),
+                    (px, py - d, pz), (px, py + d, pz),
+                    (px, py, pz - d), (px, py, pz + d),
+                ], col, 2.0 if idx == 0 else 1.2, 0)
+                if idx == 0:
+                    try:
+                        dcam = float(j.get("pnp_dist", hit.get("dist_cam", 0.0)))
+                    except (TypeError, ValueError):
+                        dcam = 0.0
+                    txt("pnp_dist_label", (px, py, pz + 0.24),
+                        "PNP %.3f m" % dcam, _color(1.0, 0.95, 0.15), 14)
+                    ln("pnp_cam_line", [cam, (px, py, pz)],
+                       _color(1.0, 0.95, 0.15, 0.35), 1.0, 1)
+
         return {"deletions": [], "entities": ents}
 
     # ------------------------------------------------------------------ 几何

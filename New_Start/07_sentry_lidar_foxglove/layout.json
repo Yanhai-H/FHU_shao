@@ -84,10 +84,10 @@
     "3D!vision": {
       "general": {},
       "cameraState": {
-        "distance": 6.5,
+        "distance": 3.2,
         "perspective": true,
-        "phi": 55.0,
-        "thetaOffset": 35.0,
+        "phi": 58.0,
+        "thetaOffset": 30.0,
         "target": [
           0,
           0,
@@ -104,12 +104,12 @@
           0,
           1
         ],
-        "fovy": 45.0,
+        "fovy": 40.0,
         "near": 0.1,
         "far": 3000.0
       },
       "followMode": "follow-pose",
-      "followTf": "world",
+      "followTf": "gimbal_link",
       "scene": {
         "transforms": {
           "showLabel": false
@@ -135,8 +135,8 @@
           "label": "Grid",
           "layerId": "foxglove.Grid",
           "frameId": "world",
-          "size": 20,
-          "divisions": 20,
+          "size": 10,
+          "divisions": 10,
           "lineWidth": 1,
           "color": "#248eff",
           "position": [
@@ -441,6 +441,43 @@
         "position": "floating"
       }
     },
+    "Plot!pnp": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 20,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/sentry/pnp_dist.data",
+          "enabled": true,
+          "label": "PnP 相机→中心 (m)",
+          "color": "#ffd43b",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/pnp_gimbal_dist.data",
+          "enabled": true,
+          "label": "PnP 云台→中心 (m)",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/dist.data",
+          "enabled": true,
+          "label": "EKF 云台→目标 (m)",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "m",
+      "legend": {
+        "position": "floating"
+      }
+    },
     "Plot!tx": {
       "showXAxisLabels": true,
       "showYAxisLabels": true,
@@ -631,6 +668,14 @@
       "diffTopicPath": "",
       "showFullMessageForDiff": false,
       "fontSize": 11
+    },
+    "RawMessages!pnp": {
+      "topicPath": "/sentry/pnp",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "fontSize": 11
     }
   },
   "globalVariables": {},
@@ -641,24 +686,29 @@
   "layout": {
     "first": {
       "first": {
-        "first": "3D!map",
-        "second": {
-          "first": "Image!map",
-          "second": "Image!raw",
-          "direction": "column",
-          "splitPercentage": 60
-        },
-        "direction": "row",
-        "splitPercentage": 58
+        "first": "Image!ann",
+        "second": "3D!vision",
+        "direction": "column",
+        "splitPercentage": 42
       },
       "second": {
-        "first": "3D!vision",
-        "second": "Image!ann",
+        "first": {
+          "first": "Plot!pnp",
+          "second": "RawMessages!pnp",
+          "direction": "column",
+          "splitPercentage": 46
+        },
+        "second": {
+          "first": "3D!map",
+          "second": "Image!map",
+          "direction": "column",
+          "splitPercentage": 58
+        },
         "direction": "row",
-        "splitPercentage": 50
+        "splitPercentage": 43.333333333333336
       },
-      "direction": "column",
-      "splitPercentage": 46
+      "direction": "row",
+      "splitPercentage": 40
     },
     "second": {
       "first": {
@@ -666,18 +716,23 @@
           "first": "Plot!lidar",
           "second": {
             "first": "Plot!pose",
-            "second": "Plot!nav",
+            "second": {
+              "first": "Plot!nav",
+              "second": "Plot!sentry",
+              "direction": "row",
+              "splitPercentage": 50.0
+            },
             "direction": "row",
-            "splitPercentage": 50.0
+            "splitPercentage": 33.333333333333336
           },
           "direction": "row",
-          "splitPercentage": 33.333333333333336
+          "splitPercentage": 25.0
         },
         "second": {
-          "first": "Plot!sentry",
+          "first": "Plot!perf",
           "second": {
-            "first": "Plot!perf",
-            "second": "Plot!tx",
+            "first": "Plot!tx",
+            "second": "Image!raw",
             "direction": "row",
             "splitPercentage": 50.0
           },
@@ -724,9 +779,9 @@
         "splitPercentage": 12.5
       },
       "direction": "column",
-      "splitPercentage": 85
+      "splitPercentage": 84
     },
     "direction": "column",
-    "splitPercentage": 46
+    "splitPercentage": 54
   }
 }

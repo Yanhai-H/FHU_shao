@@ -164,23 +164,78 @@ lidar_bridge ──UDP 9877 vx/wz──> sentry_noros.NavLink ──串口 13 B 
 | 面板 | 话题 | 内容 |
 |---|---|---|
 | `3D!map` | `/lidar/points` `/map/cells` `/nav/scene` | 真实点云（map 系）+ 障碍栅格 + 机器人/路径/轨迹/目标；双击设目标 |
-| `3D!vision` | `/scene` `/camera/*` | 云台、装甲板、瞄准点、弹道（视觉世界系 world） |
+| `3D!vision` | `/scene` `/camera/*` `/tf` | 仿 tracker_part：`followTf=gimbal_link` 近景跟随云台；画云台、装甲板、瞄准点、弹道、**PnP 黄色十字 + 距离标签** |
 | `Image!map` | `/map/image` | 占据栅格 PNG（未知深灰 / 空闲浅灰 / 障碍近黑 / 路径橙 / 机器人青） |
 | `Image!raw` `Image!ann` | `/camera/raw` `/camera/annotated` | 海康原图与标注图 |
 | `Plot!lidar` | `/lidar/hz` `/lidar/pts` `/lidar/matched` `/lidar/icp_res` | 点云帧率、投影点数、ICP 内点数、残差 |
 | `Plot!pose` | `/slam/x` `/slam/y` `/slam/yaw_deg` `/slam/step_m` | 位姿与单帧位移 |
 | `Plot!nav` | `/nav/dist_m` `/nav/path_m` `/nav/vx` `/nav/w` | 距离、路径长度、建议速度 |
 | `Plot!sentry` | `/sentry/err_*` `/sentry/cmd_*` `/sentry/gimbal_*` | 视觉跟随误差 |
+| `Plot!pnp` | `/sentry/pnp_dist` `/sentry/pnp_gimbal_dist` `/sentry/dist` | **PnP 相机→装甲板中心 / PnP 云台→中心 / EKF 距离**（m） |
 | `Plot!perf` `Plot!tx` | `/sentry/fps` `yolo_ms` `loop_ms` `tx_age_ms` `frame_id` `tx_seq` `rx_hz` | 性能与下发记账 |
 | `Indicator!*` | `/lidar/online` `/sentry/mode` `camera_ok` `serial_ok` `target_lock` `cmd_fire` | 状态灯 |
-| `RawMessages!nav` `RawMessages!raw` | `/nav/status` `/sentry/raw` | 全量 JSON |
+| `RawMessages!nav` `RawMessages!raw` `RawMessages!pnp` | `/nav/status` `/sentry/raw` `/sentry/pnp` | 全量 JSON / PnP 汇总 |
 
 布局由 `make_layout.py` 生成（**不是手写 JSON**）：
 
 ```bash
-/usr/bin/python3 make_layout.py --check     # 生成 + schema 校验（19 个面板）
-/usr/bin/python3 make_layout.py --tree      # 只看结构
+/usr/bin/python3 make_layout.py -o Youhua.json --check   # 生成 + schema 校验（21 个面板）
+/usr/bin/python3 make_layout.py --tree                    # 只看结构
 ```
+
+> `Youhua.json` 的视觉部分仿 `tracker_part.json`：左列「标注图 over 3D（近景跟随云台）」，
+> 中列「Plot!pnp + RawMessages!pnp」，右列保留雷达 `3D!map + Image!map`；
+> 下方是雷达/位姿/导航/视觉/性能/下发曲线与状态灯。
+
+### 4.1 测标定准不准：PnP 装甲板中心距离
+
+`sentry_noros.cpp` 现在把每帧 `Solver::solve()` 里 **solvePnP 直接解出的结果**（不经过 EKF）
+也写进 UDP JSON（`/sentry/raw` 和 `/sentry/pnp` 都能看到）：
+
+| 字段 | 含义 |
+|---|---|
+| `pnp_count` | 本帧 PnP 解算到的装甲板数量 |
+| `pnp_dist` | **相机光心 → 装甲板中心**，即 `‖tvec‖`（m） |
+| `pnp_gimbal_dist` | 云台原点 → 装甲板中心（m，经过 `R_camera2gimbal/t_camera2gimbal`） |
+| `pnp_gimbal_x/y/z` | 最近装甲板中心在云台系坐标（m） |
+| `pnp_world_x/y/z` | 最近装甲板中心在世界系坐标（m） |
+| `pnp_armors` | 每块已解算装甲板的 `{dist_cam, dist_gimbal, gx,gy,gz, wx,wy,wz, name,type,conf}` |
+
+用法：把装甲板固定在卷尺量好的位置（例如相机正前方 2.000 m），启动 07，
+在 Foxglove 的 `Plot!pnp` 看三条曲线是否稳定，或打开下面的 HTML 查看器，
+在「实测距离」里填 2.000，直接读 Δ（cm / %）。
+
+### 4.2 实时 HTML 查看器 `viewer.html`（不依赖 Foxglove）
+
+单文件、零外部依赖，直接用浏览器打开 `viewer.html`，连接功能7 的 WS 服务：
+
+```bash
+cd New_Start/07_sentry_lidar_foxglove
+# 方式一：直接双击/浏览器打开 viewer.html（默认连 ws://127.0.0.1:8765）
+# 方式二：起个静态服务（端口不是 8765 时用 ?ws= 指定）
+/usr/bin/python3 -m http.server 8000
+# 浏览器打开 http://127.0.0.1:8000/viewer.html?ws=ws://127.0.0.1:8765
+```
+
+页面上能看到：
+
+- **视觉 3D**：`/scene` 的云台/装甲板/目标/瞄准点/弹道 + 黄色 PnP 十字与 `PNP x.xxx m` 标签（拖拽旋转、滚轮缩放、`r` 复位）；
+- **雷达 3D**：`/lidar/points` 点云 + `/map/cells` 障碍栅格 + `/nav/scene` 机器人/路径/目标；
+- **导航目标设定**（雷达 3D 卡片下方）：
+  - 直接填 `X / Y`（map 系，米）点 **发送目标**；点 **取消目标** 发 `{"clear":true}`；
+  - **在雷达 3D 的地面或下方「占据栅格图」上点一下**即可自动填入坐标（只填不发，确认后再点发送）；
+    填入后雷达 3D 里画黄色十字预览，服务端确认后变成 `/nav/scene` 的红色目标球；
+  - 下方显示 `/nav/status` 的当前目标 / 距目标 / 状态 / 下发 mode；
+  - **＋存点位** 把当前 X/Y 存进浏览器 localStorage，之后一键填入；点位右侧 `×` 删除；
+  - 实现：走 Foxglove WS 协议的客户端 publish（与 Foxglove 的 Publish 面板同一条路）——
+    `{"op":"publish","topic":"/nav/goal","data":{"x":..,"y":..}}` → 服务端 `on_publish`
+    → `lidar_bridge.set_goal_text`。雷达未启用（`--no-lidar`）时服务端会忽略目标；
+- **PnP 距离看板**：大号数字 `pnp_dist`、`pnp_gimbal_dist`、EKF 距离、云台系 xyz、30 s 曲线；
+  填「实测距离」并选对比对象后显示 `Δ = 输出 - 实测 (cm / %)`（绿 ≤2 cm / 黄 ≤5 cm / 红 >5 cm）；
+- **图像**：`/camera/annotated`、`/camera/raw`、`/map/image`；
+- **原始 JSON**：`/sentry/raw`、`/sentry/pnp`、`/nav/status`；
+- 顶部状态灯：WS / MODE / CAM / SER / LOCK / LIDAR / fps / 消息速率。
+- WS 端口不是 8765 时改输入框地址，或加 `?ws=ws://127.0.0.1:8766`（看 `_run/ws_port`）。
 
 ---
 
@@ -280,7 +335,8 @@ cd New_Start/07_sentry_lidar_foxglove
 | `lidar_bridge.py` | 发布器：点云/栅格/地图 PNG/导航场景/状态/曲线；目标点 UDP 入口 |
 | `foxglove_sentry.py` | 功能6 的桥 + 雷达集成（`--lidar/--no-lidar` 等参数） |
 | `scene3d.py` | 视觉世界系 3D（原样沿用功能6） |
-| `make_layout.py` | 生成 `layout.json`（19 面板，含 schema 自检） |
+| `make_layout.py` | 生成 `Youhua.json`（21 面板：视觉仿 tracker_part + 保留雷达 + PnP 距离） |
+| `viewer.html` | 单文件实时查看器（直连 WS：3D 视觉/雷达 + PnP 距离对比 + 导航目标点选/发送 + 图像 + 曲线 + 原始 JSON） |
 | `elec_protocol.py` | 我↔电控 29B/43B 编解码 + CRC + 监听/回放工具 |
 | `通信协议.md` | 通信协议文档（字段表、时序、故障对照、导航缺口） |
 | `start.sh` `start_hik.sh` `gen_config.py` | 启动与配置生成（沿用功能6，加了雷达选项） |

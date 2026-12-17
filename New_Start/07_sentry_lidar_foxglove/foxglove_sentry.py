@@ -540,6 +540,10 @@ PLOT_TOPICS = [
     ("target_num", "/sentry/target_num", "跟踪目标数"),
     ("target_lock", "/sentry/target_lock", "是否锁定"),
     ("tg_dist", "/sentry/dist", "到装甲板中心距离 m"),
+    # ---- PnP 原始解算距离（不经过 EKF；用于核对内参/手眼标定）
+    ("pnp_dist", "/sentry/pnp_dist", "PnP 装甲板中心距离：相机光心→中心 m"),
+    ("pnp_gimbal_dist", "/sentry/pnp_gimbal_dist", "PnP 装甲板中心距离：云台原点→中心 m"),
+    ("pnp_count", "/sentry/pnp_count", "PnP 解算到的装甲板数量"),
     ("tg_w", "/sentry/tg_w", "目标旋转角速度"),
     ("bullet_speed", "/sentry/bullet_speed", "弹速"),
     ("bullet_count", "/sentry/bullet_count", "累计发弹"),
@@ -636,6 +640,23 @@ class Bridge:
                 self.hub.push(topic, j[key], ts)
         self.hub.publish("/sentry/raw", j, ts_ns=ts)
 
+        # ---- PnP 距离汇总（RawMessages / HTML 查看器直接看这个对象）----
+        if "pnp_dist" in j:
+            self.hub.publish("/sentry/pnp", {
+                "count": j.get("pnp_count", 0),
+                "dist_cam": j.get("pnp_dist", 0.0),
+                "dist_gimbal": j.get("pnp_gimbal_dist", 0.0),
+                "gimbal_xyz": [j.get("pnp_gimbal_x", 0.0),
+                               j.get("pnp_gimbal_y", 0.0),
+                               j.get("pnp_gimbal_z", 0.0)],
+                "world_xyz": [j.get("pnp_world_x", 0.0),
+                              j.get("pnp_world_y", 0.0),
+                              j.get("pnp_world_z", 0.0)],
+                "ekf_dist": j.get("tg_dist", 0.0),
+                "target_lock": j.get("target_lock", 0),
+                "armors": j.get("pnp_armors", []),
+            }, ts_ns=ts)
+
         # ---- 目标中心轨迹，给 3D 画拖尾 ----
         # 丢失目标就清空，否则下一次锁定会跟上次的坐标连成一条穿墙的直线。
         if j.get("target_lock") and "tg_x" in j:
@@ -711,11 +732,26 @@ class Bridge:
             vlog("内参发布跳过:", e)
 
     def push_tf(self, j, ts):
-        """world -> camera 的坐标变换。
+        """world -> camera 与 world -> gimbal_link 的坐标变换。
 
         3D 面板要把 frame_id="camera" 的图像/视锥摆到世界系，**必须有这条 tf**；
         只发 PoseInFrame 是不够的（那个只是画一个姿态箭头，不建立父子关系）。
+        另外补一条 world -> gimbal_link（旋转 = 云台四元数 q），
+        布局里 3D!vision 面板 followTf="gimbal_link"（仿 tracker_part 的 3D）靠它跟随云台。
         """
+        try:
+            qw, qx, qy, qz = (float(j["qw"]), float(j["qx"]),
+                              float(j["qy"]), float(j["qz"]))
+        except (KeyError, TypeError, ValueError):
+            pass
+        else:
+            self.hub.publish("/tf", {
+                "timestamp": {"sec": ts // 1_000_000_000, "nsec": ts % 1_000_000_000},
+                "parent_frame_id": "world",
+                "child_frame_id": "gimbal_link",
+                "translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                "rotation": {"x": qx, "y": qy, "z": qz, "w": qw},
+            }, ts_ns=ts, schema_name="foxglove.FrameTransform")
         try:
             qw, qx, qy, qz = (float(j["cqw"]), float(j["cqx"]),
                               float(j["cqy"]), float(j["cqz"]))
@@ -822,6 +858,7 @@ def main():
     # pose/scene 故意不给 schema（它们的字段里没有 bytes，JSON.parse 直接就对）。
     PREREG = (
         ("/sentry/raw", "", None),
+        ("/sentry/pnp", "", None),
         ("/camera/pose", "foxglove.PoseInFrame", None),
         ("/camera/raw", "foxglove.CompressedImage", IMAGE_SCHEMA),
         ("/camera/annotated", "foxglove.CompressedImage", IMAGE_SCHEMA),

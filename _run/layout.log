@@ -1,20 +1,15 @@
-已生成 /home/feihu/sp_vision_25/New_Start/07_sentry_lidar_foxglove/layout.json（19 个面板）
-  - 3D!map
-  - 3D!vision
-  - Image!map
+已生成 /home/feihu/sp_vision_25/New_Start/06_sentry_foxglove/layout.json（14 个面板）
   - Image!raw
   - Image!ann
-  - Plot!lidar
-  - Plot!pose
-  - Plot!nav
-  - Plot!sentry
+  - 3D!scene
+  - Plot!err
+  - Plot!dist
   - Plot!perf
   - Plot!tx
-  - Indicator!lidar
+  - Plot!raw
   - Indicator!mode
   - Indicator!cam
   - Indicator!ser
   - Indicator!lock
   - Indicator!fire
-  - RawMessages!nav
   - RawMessages!raw
