@@ -157,6 +157,8 @@ IMU型号：使用C板内置BMI088作为IMU\
         ```
         udevadm info -a -n /dev/ttyUSB0 | grep -E '({serial}|{idVendor}|{idProduct})'
         ```
+
+        
         将 /dev/ttyACM0 替换为实际设备名。
     3. 创建 udev 规则文件
         ```

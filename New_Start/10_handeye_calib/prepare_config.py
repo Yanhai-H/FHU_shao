@@ -87,6 +87,10 @@ def main(argv=None):
                     help="圆点间距 mm（覆盖 base 的 center_distance_mm）")
     ap.add_argument("--com-port", default=None,
                     help="串口云台设备（默认取 sentry.yaml 的 com_port，没有则 /dev/gimbal）")
+    ap.add_argument("--exposure-ms", type=float, default=None,
+                    help="覆盖配置里的曝光 ms（画面太暗就加大，如 10）")
+    ap.add_argument("--gain", type=float, default=None,
+                    help="覆盖配置里的增益 dB（画面太暗可加到 16~24）")
     ap.add_argument("--out", default=os.path.join(HERE, "_run", "calibration_handeye.yaml"),
                     help="输出配置文件路径")
     args = ap.parse_args(argv)
@@ -144,6 +148,10 @@ def main(argv=None):
             out_map[key] = base[key]
     out_map["camera_name"] = cam_name
     out_map["com_port"] = com_port
+    if args.exposure_ms is not None:
+        out_map["exposure_ms"] = float(args.exposure_ms)
+    if args.gain is not None:
+        out_map["gain"] = float(args.gain)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     lines = [

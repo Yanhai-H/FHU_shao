@@ -25,6 +25,8 @@ COLS=""
 ROWS=""
 CENTER=""
 COM_PORT=""
+EXPOSURE_MS=""
+GAIN=""
 METHOD=handeye
 MANUAL=0
 APPLY=0
@@ -52,6 +54,8 @@ usage() {
   --rows N             圆点板行数（默认 7）
   --center-distance-mm X  圆点间距 mm（默认 40）
   --com-port DEV       串口云台设备（默认 sentry.yaml 的 com_port，否则 /dev/gimbal）
+  --exposure-ms MS     海康曝光 ms（覆盖 configs/calibration.yaml；太暗可加到 10~15）
+  --gain DB            海康增益 dB（覆盖 configs/calibration.yaml；太暗加到 16~24）
   --method METHOD      handeye(默认) | robotworld
                          robotworld 用 calibrate_robotworld_handeye（交叉验证）
   --manual             标定时不自动按回车（每张图自己按任意键）
@@ -79,6 +83,8 @@ while [[ $# -gt 0 ]]; do
     --rows) [[ $# -ge 2 ]] || die "--rows 缺值"; ROWS="$2"; shift 2 ;;
     --center-distance-mm) [[ $# -ge 2 ]] || die "--center-distance-mm 缺值"; CENTER="$2"; shift 2 ;;
     --com-port) [[ $# -ge 2 ]] || die "--com-port 缺值"; COM_PORT="$2"; shift 2 ;;
+    --exposure-ms) [[ $# -ge 2 ]] || die "--exposure-ms 缺值"; EXPOSURE_MS="$2"; shift 2 ;;
+    --gain) [[ $# -ge 2 ]] || die "--gain 缺值"; GAIN="$2"; shift 2 ;;
     --method) [[ $# -ge 2 ]] || die "--method 缺值"; METHOD="$2"; shift 2 ;;
     --manual) MANUAL=1; shift ;;
     --apply) APPLY=1; shift ;;
@@ -148,6 +154,8 @@ prepare_cfg() {
   [ -n "$ROWS" ] && a+=(--rows "$ROWS")
   [ -n "$CENTER" ] && a+=(--center-distance-mm "$CENTER")
   [ -n "$COM_PORT" ] && a+=(--com-port "$COM_PORT")
+  [ -n "$EXPOSURE_MS" ] && a+=(--exposure-ms "$EXPOSURE_MS")
+  [ -n "$GAIN" ] && a+=(--gain "$GAIN")
   hr
   info "1) 生成合并配置"
   "$PY" "$HERE/prepare_config.py" "${a[@]}"

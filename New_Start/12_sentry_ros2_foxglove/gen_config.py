@@ -1,0 +1,97 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""gen_config.py —— 功能12：从 configs/*.yaml 生成一份能直接跑的运行配置
+
+只做三件不改语义的事：
+  1. 补 com_port（哨兵走串口，sentry.yaml 是 CBoard 时代的，没有这个键）
+  2. device: GPU → CPU（本机 OpenVINO 没有 GPU 插件时会直接抛 ov::Exception）
+  3. 记录来源与生成时间，方便回看
+
+用法：
+  ./gen_config.py                            # sentry.yaml -> _run/12_ros2/sentry.run.yaml
+  ./gen_config.py -c standard3               # 扩展名可省
+  ./gen_config.py -c sentry.yaml -o _run/x.yaml
+  ./gen_config.py --device CPU --com-port /dev/ttyACM0
+"""
+
+import argparse
+import datetime
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+try:
+    import yaml
+except ImportError:
+    sys.exit("[FAIL] 需要 PyYAML：/usr/bin/python3 -m pip install pyyaml")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="生成哨兵运行配置")
+    ap.add_argument("-c", "--config", default="sentry.yaml", help="configs/ 下的文件名或完整路径")
+    ap.add_argument("-o", "--out", default="", help="输出路径，默认 _run/12_ros2/<name>.run.yaml")
+    ap.add_argument("--device", default="CPU", help="OpenVINO 设备，默认 CPU（GPU 需插件可用）")
+    ap.add_argument("--com-port", default="/dev/gimbal", help="串口设备，默认 /dev/gimbal")
+    ap.add_argument("--keep-device", action="store_true", help="保留原 yaml 的 device 不覆盖")
+    args = ap.parse_args()
+
+    src = args.config
+    if not os.path.isabs(src):
+        if not src.startswith("configs" + os.sep) and not src.startswith("configs/"):
+            src = os.path.join("configs", src)
+        if not os.path.splitext(src)[1]:
+            src += ".yaml"
+        # 相对路径一律相对仓库根，避免 cwd 不同时找不到
+        src = os.path.join(ROOT, src)
+    if not os.path.exists(src):
+        alt = os.path.join(ROOT, "configs", os.path.basename(src))
+        if os.path.exists(alt):
+            src = alt
+        else:
+            sys.exit("[FAIL] 找不到配置: %s" % src)
+
+    with open(src, "r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+
+    changes = []
+
+    if not cfg.get("com_port"):
+        cfg["com_port"] = args.com_port
+        changes.append("com_port=%s" % args.com_port)
+    elif args.com_port != "/dev/gimbal":
+        cfg["com_port"] = args.com_port
+        changes.append("com_port=%s(覆盖)" % args.com_port)
+
+    if not args.keep_device:
+        old = cfg.get("device", "")
+        if old.upper() != args.device.upper():
+            cfg["device"] = args.device
+            changes.append("device=%s→%s" % (old or "(无)", args.device))
+
+    out = args.out or os.path.join("_run", "12_ros2", os.path.splitext(os.path.basename(src))[0] + ".run.yaml")
+    if not os.path.isabs(out):
+        out = os.path.join(ROOT, out)
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+
+    header = (
+        "# 由 gen_config.py 生成，请勿手改（改 configs/ 下的源文件）\n"
+        "# 源文件: %s\n# 生成时间: %s\n# 变更: %s\n\n"
+        % (src, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "，".join(changes) or "无")
+    )
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(header)
+        yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+
+    print("[cfg12] %s -> %s" % (src, out))
+    print("[cfg] 变更: %s" % ("，".join(changes) or "无"))
+    # 打印关键项，便于和电控/相机对表
+    for k in ("camera_name", "exposure_ms", "gain", "vid_pid", "device", "yolo_name", "com_port",
+              "enemy_color"):
+        if k in cfg:
+            print("[cfg]   %-14s = %s" % (k, cfg[k]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

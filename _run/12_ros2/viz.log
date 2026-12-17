@@ -1,0 +1,45 @@
+[v12] 通道描述：/sentry/raw=(空)，/sentry/pnp=(空)，/sentry/nav=(空)，/sentry/ros2=(空)，/sentry/nav_plan=(空)，/nav/status=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate
+[v12] Foxglove WebSocket: ws://127.0.0.1:8765
+[v12] UDP 9874 已绑定（raw）
+[v12] UDP 9870 已绑定（plot）
+[v12] UDP 9875 已绑定（ann）
+[v12] 就绪：Foxglove 打开 ws://127.0.0.1:8765
+[v12] 通信: 上行 43 B 'S','P' (GimbalToVision) / 下行 38 B 'S','X' (VisionNavFrame 合并帧)
+[v12] 导航: NavPlanner 20Hz → UDP 127.0.0.1:9877；WS publish /nav/goal|/nav/path|/nav/cmd
+[v12] 控制文件: /home/feihu/sp_vision_25/_run/12_ros2/control.json（Publish 面板发 /tuning 即可热调参）
+[v12] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
+[v12] + 客户端 127.0.0.1:51262（共 1）
+[v12]   127.0.0.1 订阅 14 路（新增 14）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw
+[v12]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
+[v12]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
+[v12] 图像正常：已发 200 帧、界面订阅 2 路；若还是看不到，就是面板太小/被折叠，或客户端解码报错（贴这段日志）
+[v12] 统计: plot=484 img=114/114 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=1050 img=253/253 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=1625 img=390/390 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=2195 img=528/528 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=2766 img=665/665 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=3340 img=803/803 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=3915 img=940/940 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=4490 img=1077/1077 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=5054 img=1216/1216 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=5623 img=1354/1354 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=6186 img=1491/1491 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=6760 img=1627/1627 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=7323 img=1766/1766 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=7904 img=1903/1903 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=8476 img=2039/2039 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=9035 img=2177/2177 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=9592 img=2315/2314 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=10172 img=2451/2451 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=10742 img=2589/2589 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=11311 img=2728/2728 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=11871 img=2866/2866 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=12443 img=3006/3006 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=13019 img=3142/3142 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=13597 img=3280/3280 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=14166 img=3417/3417 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=14734 img=3554/3554 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=15312 img=3691/3691 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=15885 img=3828/3828 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=16455 img=3964/3964 客户端=1 通道=63 图像订阅=2
+[v12] 统计: plot=17029 img=4102/4102 客户端=1 通道=63 图像订阅=2

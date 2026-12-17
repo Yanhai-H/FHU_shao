@@ -236,6 +236,10 @@ def main(argv=None):
     ap.add_argument("--cols", type=int, default=None, help="圆点板列数（默认取配置）")
     ap.add_argument("--rows", type=int, default=None, help="圆点板行数（默认取配置）")
     ap.add_argument("--camera", type=int, default=0, help="海康相机索引（默认 0）")
+    ap.add_argument("--exposure-ms", type=float, default=None,
+                    help="曝光 ms（默认取配置 exposure_ms；太暗就加大，如 10 或 15）")
+    ap.add_argument("--gain", type=float, default=None,
+                    help="增益 dB（默认取配置 gain；太暗可加到 16~24）")
     ap.add_argument("--com-port", default=None, help="串口设备（默认取配置 com_port）")
     ap.add_argument("--baud", type=int, default=115200, help="串口波特率（默认 115200）")
     ap.add_argument("--preview-width", type=int, default=1280, help="预览图最大宽度（默认 1280）")
@@ -257,9 +261,12 @@ def main(argv=None):
     cols = int(args.cols if args.cols is not None else cfg.get("pattern_cols", 10))
     rows = int(args.rows if args.rows is not None else cfg.get("pattern_rows", 7))
     port = args.com_port or cfg.get("com_port") or "/dev/gimbal"
-    exposure_ms = float(cfg.get("exposure_ms", 3.0))
-    gain = cfg.get("gain")
-    gain = float(gain) if gain is not None else None
+    exposure_ms = float(args.exposure_ms if args.exposure_ms is not None
+                        else cfg.get("exposure_ms", 3.0))
+    gain = args.gain
+    if gain is None:
+        g = cfg.get("gain")
+        gain = float(g) if g is not None else None
 
     if not os.path.exists(port):
         print("[错误] 串口设备不存在: %s" % port)
@@ -274,6 +281,7 @@ def main(argv=None):
     os.makedirs(args.out, exist_ok=True)
     count = next_index(args.out)
     saved = 0
+    last_saved_q = None
     q_ok, q_age = reader.latest()
     if q_ok is None:
         print("[警告] 串口 %s 暂时没收到四元数帧（检查波特率/下位机是否上电发帧）；"
@@ -302,6 +310,9 @@ def main(argv=None):
         win = "handeye capture (s=save, q=quit)"
         cv2.namedWindow(win, cv2.WINDOW_NORMAL)
         print("[信息] 相机已开，输出目录: %s（从编号 %d 开始）" % (args.out, count), flush=True)
+        print("[信息] 曝光 %.1f ms  增益 %s dB（画面太暗可加 --exposure-ms 10 --gain 16）"
+              % (exposure_ms, ("%.1f" % gain) if gain is not None else "-"),
+              flush=True)
         print("[操作] 云台转到不同姿态停稳后按 s 保存；按 q 退出", flush=True)
 
         try:
@@ -334,13 +345,17 @@ def main(argv=None):
                 lines = [
                     "board %dx%d: %s" % (cols, rows, "FOUND" if found else "not found"),
                     status,
+                    "mean %.0f/255  exp %.1fms gain %s" % (
+                        float(gray.mean()), exposure_ms,
+                        ("%.1f" % gain) if gain is not None else "-"),
                     "saved: %d   next: %d   [s]=save [q]=quit" % (saved, count),
                 ]
                 for i, text in enumerate(lines):
+                    tc = color if i == 1 else ((0, 255, 255) if i == 2 else (255, 255, 255))
                     cv2.putText(prev, text, (12, 26 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.7, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(prev, text, (12, 26 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX,
-                                0.7, color if i == 1 else (255, 255, 255), 1, cv2.LINE_AA)
+                                0.7, tc, 1, cv2.LINE_AA)
 
                 cv2.imshow(win, prev)
                 key = cv2.waitKey(30)
@@ -365,8 +380,28 @@ def main(argv=None):
                         continue
                     with open(q_path, "w", encoding="utf-8") as fh:
                         fh.write("%.10f %.10f %.10f %.10f\n" % q)
-                    print("[保存] %d  q=(%.4f, %.4f, %.4f, %.4f)  %.1fs 前"
-                          % (count, q[0], q[1], q[2], q[3], age), flush=True)
+                    # 顺手检查这张图能不能识别圆点板：识别不到就提示，避免白拍
+                    try:
+                        g_full = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+                        cb_ok, _cb_c = cv2.findCirclesGrid(g_full, (cols, rows), None)
+                    except Exception:
+                        cb_ok = False
+                    # 姿态变化提示：云台没动就按 s 等于白拍（手眼标定要云台姿态有变化）
+                    if last_saved_q is not None:
+                        dot = abs(sum(float(a) * float(b) for a, b in zip(q, last_saved_q)))
+                        d_deg = math.degrees(2.0 * math.acos(min(1.0, dot)))
+                        if d_deg < 2.0:
+                            print("[警告] 第 %d 张和上一张云台姿态只差 %.2f°（几乎没动）；"
+                                  "转云台到新姿态停稳再按 s" % (count, d_deg), flush=True)
+                    last_saved_q = q
+                    if cb_ok:
+                        print("[保存] %d  q=(%.4f, %.4f, %.4f, %.4f)  %.1fs 前  圆点板=识别到"
+                              % (count, q[0], q[1], q[2], q[3], age), flush=True)
+                    else:
+                        print("[警告] 第 %d 张没识别到圆点板（保存了但标定会判失败）；"
+                              "请让板子完整入画/对焦/调亮后再按 s" % count, flush=True)
+                        print("[保存] %d  q=(%.4f, %.4f, %.4f, %.4f)  %.1fs 前  圆点板=未识别"
+                              % (count, q[0], q[1], q[2], q[3], age), flush=True)
                     count += 1
                     saved += 1
         finally:

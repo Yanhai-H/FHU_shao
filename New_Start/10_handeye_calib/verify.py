@@ -94,7 +94,7 @@ def main(argv=None):
     obj = np.array([[j * dist, i * dist, 0.0] for i in range(rows) for j in range(cols)],
                    dtype=np.float64)
 
-    rs, ts, reproj = [], [], []
+    rs, ts, reproj, qs = [], [], [], []
     total = 0
     miss_detect = 0
     miss_q = 0
@@ -145,6 +145,7 @@ def main(argv=None):
         t_b2w = R_g2w @ (R_c2g @ t_b2c + t_c2g_mm)
         rs.append((i, R_b2w))
         ts.append((i, t_b2w))
+        qs.append((i, R_imu))
         i += 1
 
     print("[校验] 扫描 %d 组，成功 %d 组（未识别 %d，四元数缺失 %d）"
@@ -158,6 +159,18 @@ def main(argv=None):
         worst = max(reproj, key=lambda r: r[1])
         print("[校验] 单帧重投影误差: 平均 %.3f px，最大 %.3f px（帧 %d）"
               % (mean_r, worst[1], worst[2]))
+
+    # 云台姿态变化范围：手眼标定需要云台转到不同姿态，只动一点点解不出来
+    if len(qs) >= 2:
+        rot_spread = 0.0
+        for a in range(len(qs)):
+            for b in range(a + 1, len(qs)):
+                rot_spread = max(rot_spread, rot_angle_deg(qs[a][1].T @ qs[b][1]))
+        print("[校验] 云台姿态变化范围: %.2f°（两帧之间最大转角；<10° 太小，解不可靠）"
+              % rot_spread)
+        if rot_spread < 10.0:
+            print("[警告] 云台姿态变化太小（<10°）：请让云台在 yaw/pitch 方向明显转动后"
+                  "再采集，每张姿态差至少 10~20°，共 10~20 个姿态")
 
     t_mean = np.mean([t for _, t in ts], axis=0)
     M = np.sum([R for _, R in rs], axis=0)

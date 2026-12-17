@@ -263,6 +263,31 @@ cd ~/sp_vision_25/New_Start/04_serial_io
    | 9871/udp | 功能1 的 `gimbal_live.py`、功能3 的 `gimbal_tap.py`（二者不共用） |
    | 9872/udp | 功能4 的指令口（`tx.py` 往这里发 JSON） |
    | 8765/tcp | Foxglove WebSocket（各功能共用，同时只能开一个） |
+   | 9877/udp | 功能12 导航指令口：`foxglove_sentry.py` 的 NavPlanner → C++ `--nav-port` |
+
+---
+
+## 功能12：ROS2 接口 + 43B/38B 合并帧 + 导航选点
+
+目录 `New_Start/12_sentry_ros2_foxglove/`，C++ 源码 `src/sentry_ros2.cpp`。
+
+- **ROS2**：`io::ROS2` 订阅 `enemy_status`（无敌过滤）、`autoaim_target`（自瞄目标指定），
+  发布 `auto_aim_target_pos`（`std_msgs/String` `"x,y,z,w"` 给导航）；`ros2_enable` 可热开关。
+- **串口**：上行 43B `'S','P'`；下行 **38B `'S','X'` 合并帧**（云台 + 导航同一个包，20Hz）。
+- **导航**：`nav_planner.py` 按 HTML 选点顶点逐段追踪，20Hz UDP → C++ `--nav-port=9877`。
+- **布局**：21 面板（`make_layout.py --check` 已校验）。
+- **查看器**：`viewer.html` 视觉 3D 地面点选/顶点表/手动点动 → WS publish `/nav/path`。
+
+```bash
+# 编译（需 ROS2 环境 + sp_msgs；本机缺 sp_msgs 时该目标会被 CMake 跳过）
+source /opt/ros/humble/setup.bash && source <sp_msgs>/install/setup.bash
+cmake -S . -B build -DSP_ENABLE_ROS2=ON && make -C build sentry_ros2 -j4
+# 启动
+New_Start/12_sentry_ros2_foxglove/start.sh
+New_Start/12_sentry_ros2_foxglove/start.sh --check
+```
+
+详见 `New_Start/12_sentry_ros2_foxglove/README.md`。
 
 
 

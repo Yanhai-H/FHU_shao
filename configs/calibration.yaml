@@ -5,8 +5,8 @@ center_distance_mm: 10
 R_gimbal2imubody: [1, 0, 0, 0, 1, 0,  0, 0, 1]
 
 camera_name: "hikrobot"           
-exposure_ms: 3
-gain: 10.0
+exposure_ms: 30
+gain: 16.0
 vid_pid: "2bdf:0001"
 
 #####-----cboard参数-----#####
