@@ -1,6 +1,6 @@
 # 由 gen_config.py 生成，请勿手改（改 configs/ 下的源文件）
 # 源文件: /home/feihu/sp_vision_25/configs/sentry.yaml
-# 生成时间: 2026-12-17 22:26:51
+# 生成时间: 2026-12-18 18:07:47
 # 变更: com_port=/dev/gimbal，device=GPU→CPU
 
 enemy_color: blue
@@ -18,21 +18,19 @@ roi:
   width: 600
   height: 600
 use_roi: false
-image_width: 1280
-image_height: 720
-fov_h: 57.7
-fov_v: 56.7
-new_fov_h: 27
-new_fov_v: 40.9
+image_width: 3072
+image_height: 2048
+fov_h: 61
+fov_v: 43
 usb_frame_rate: 120
 usb_exposure: 500
 usb_gamma: 160
-usb_gain: 10
+usb_gain: 50
 camera_name: hikrobot
 exposure_ms: 0.8
 gain: 16.9
 vid_pid: 2bdf:0001
-threshold: 150
+threshold: 1500
 max_angle_error: 45
 min_lightbar_ratio: 1.5
 max_lightbar_ratio: 20
@@ -73,21 +71,21 @@ R_gimbal2imubody:
 - 0
 - 1
 camera_matrix:
-- 2414.935926438662
-- 0
-- 717.2624310556741
-- 0
-- 2418.048926220815
-- 582.6854052994285
-- 0
-- 0
-- 1
+- 2610.47427
+- 0.0
+- 1569.12002
+- 0.0
+- 2611.77901
+- 1018.39473
+- 0.0
+- 0.0
+- 1.0
 distort_coeffs:
-- -0.0209453389287673
-- 0.15028138841073832
-- -0.0006517722113234505
-- -0.0016861906197686788
-- 0
+- -0.073716
+- 0.105548
+- -0.00101
+- -0.000164
+- 0.0
 R_camera2gimbal:
 - 0.01928451708725664
 - 0.00012696140743255463
@@ -99,7 +97,7 @@ R_camera2gimbal:
 - -0.9999994049634648
 - 0.00010604311483339372
 t_camera2gimbal:
-- 0.11289617453251859
-- 1.39945222010288e-05
-- -0.02738468007459534
+- 0.26789617453251857
+- -0.017384680074595336
+- 0.007013994522201029
 com_port: /dev/gimbal

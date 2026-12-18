@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>功能13 · Sentry 实时调参（USB 满速）</title>
+<style>
+* { box-sizing: border-box; }
+:root {
+  --bg:#0b0f12; --card:#141a1f; --line:#232c33; --txt:#e6edf3; --dim:#8b979f;
+  --blue:#4dabf7; --green:#37b24d; --orange:#ffa94d; --red:#e03131;
+  --yellow:#ffd43b; --purple:#9775fa; --cyan:#22b8cf;
+}
+html, body { margin:0; padding:0; background:var(--bg); color:var(--txt);
+  font: 13px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+header { position:sticky; top:0; z-index:10; display:flex; align-items:center; gap:8px;
+  flex-wrap:wrap; padding:8px 12px; background:rgba(11,15,18,.94);
+  border-bottom:1px solid var(--line); backdrop-filter: blur(6px); }
+header h1 { font-size:15px; margin:0 8px 0 0; font-weight:600; letter-spacing:.2px; }
+header input#wsUrl { background:#0e1418; color:var(--txt); border:1px solid var(--line);
+  border-radius:6px; padding:4px 8px; font:inherit; width:230px; }
+button { font:inherit; color:var(--txt); background:#182129; border:1px solid var(--line);
+  border-radius:6px; padding:4px 10px; cursor:pointer; }
+button:hover { border-color:#3a4a56; }
+button.primary { border-color:#2b6cb0; background:#163a55; color:#d6ecff; }
+.pill { display:inline-flex; align-items:center; gap:6px; padding:2px 8px;
+  border:1px solid var(--line); border-radius:999px; background:var(--card);
+  font-size:12px; color:var(--dim); }
+.pill .dot { width:7px; height:7px; border-radius:50%; background:#5c6770; }
+.pill b { color:var(--txt); font-weight:500; }
+.pill.ok { border-color:#1f5f33; } .pill.ok .dot { background:var(--green); }
+.pill.warn { border-color:#6b5520; } .pill.warn .dot { background:var(--orange); }
+.pill.err { border-color:#6e2222; } .pill.err .dot { background:var(--red); }
+main { padding:10px 12px 30px; display:flex; flex-direction:column; gap:10px; }
+#jsErr { margin:8px 12px; padding:6px 10px; background:#3a1414; border:1px solid #7a2626;
+  border-radius:6px; color:#ffd2d2; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:8px; }
+.stat { background:var(--card); border:1px solid var(--line); border-radius:8px;
+  padding:6px 9px; min-width:0; }
+.stat .sl { font-size:11px; color:var(--dim); }
+.stat .sv { font-size:12px; color:var(--txt); font-variant-numeric: tabular-nums;
+  word-break:break-all; }
+.toolbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.toolbar .tsep { width:1px; height:18px; background:var(--line); margin:0 2px; }
+.toolbar .tlab { font-size:12px; color:var(--dim); }
+.grid, .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr));
+  gap:10px; align-items:start; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px;
+  padding:10px; min-width:0; }
+.card h2 { font-size:12px; margin:0 0 2px; color:var(--dim); font-weight:600;
+  letter-spacing:.3px; }
+.gnote { font-size:11px; color:#5f6b73; margin-bottom:6px; }
+.field { padding:7px 0; border-bottom:1px dashed #1d262d; }
+.field:last-child { border-bottom:none; }
+.field.unset .fhead label { color:#b9c4cc; }
+.fhead { display:flex; justify-content:space-between; align-items:center; gap:8px;
+  margin-bottom:3px; }
+.fhead label { font-size:12px; color:var(--txt); }
+.badge { font-size:10px; padding:0 5px; border-radius:4px; border:1px solid var(--line);
+  color:var(--dim); flex:0 0 auto; }
+.badge.set { border-color:#1f5f33; color:#8ce99a; }
+.fctrl { display:flex; align-items:center; gap:8px; }
+.fctrl input[type=range] { flex:1; min-width:0; accent-color:var(--blue); }
+.fctrl input[type=number], .fctrl select { width:92px; background:#0e1418; color:var(--txt);
+  border:1px solid var(--line); border-radius:6px; padding:3px 6px; font:inherit; }
+.fctrl select { width:100%; }
+.fhint { font-size:11px; color:var(--dim); margin-top:2px; }
+.fwarn { font-size:11px; color:var(--yellow); margin-top:2px; }
+.sw { display:inline-flex; align-items:center; gap:7px; padding:3px 8px; }
+.sw .knob { width:28px; height:14px; border-radius:999px; background:#2a343c;
+  position:relative; transition:background .15s; }
+.sw .knob::after { content:""; position:absolute; top:2px; left:2px; width:10px; height:10px;
+  border-radius:50%; background:#8b979f; transition:left .15s, background .15s; }
+.sw[data-on="1"] { border-color:#1f5f33; }
+.sw[data-on="1"] .knob { background:#1f5f33; }
+.sw[data-on="1"] .knob::after { left:16px; background:#8ce99a; }
+.sw .swtxt { font-size:11px; color:var(--dim); min-width:24px; }
+.sw[data-on="1"] .swtxt { color:#8ce99a; }
+#log { max-height:340px; overflow:auto; display:flex; flex-direction:column; gap:4px;
+  font-size:11px; }
+.log-item { display:flex; gap:6px; align-items:baseline; padding:3px 6px;
+  border-radius:5px; background:#0f1519; border-left:2px solid var(--line); }
+.log-item.ok { border-left-color:var(--green); }
+.log-item.bad { border-left-color:var(--red); }
+.log-item .lt { color:var(--dim); flex:0 0 auto; }
+.log-item .ln { color:var(--txt); flex:0 0 auto; }
+.log-item code { color:#9fd0ff; word-break:break-all; }
+pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background:#0f1519;
+  border:1px solid var(--line); border-radius:6px; padding:8px; color:#b7c6d1; }
+
+.pname { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:10px;
+  color:#8fd3ff; background:#0f1a22; border:1px solid #1d2c36; border-radius:4px;
+  padding:0 4px; margin-left:6px; flex:0 0 auto; }
+.fdyn { font-size:11px; color:#9fb3c2; margin-top:2px; }
+.fdyn b { color:#d6ecff; font-weight:500; }
+.cfg { font-size:12px; line-height:1.9; color:var(--dim); word-break:break-all; }
+.cfg b { color:var(--txt); font-weight:500; font-family: ui-monospace, Menlo, Consolas, monospace; font-size:11px; }
+.muted { color:var(--dim); }
+</style>
+</head>
+</head>
+<body>
+<header>
+  <h1>功能13 · Sentry 实时调参（USB 满速）</h1>
+  <input id="wsUrl" value="ws://127.0.0.1:8765" spellcheck="false">
+  <button id="btnConn" class="primary">断开</button>
+  <span class="pill" id="pillWs"><span class="dot"></span><b>未连接</b></span>
+  <span class="pill" id="pillRaw"><span class="dot"></span><b>无数据</b></span>
+  <span class="pill" id="pillMode"><span class="dot"></span><b>--</b></span>
+  <span class="pill" id="pillLock"><span class="dot"></span><b>--</b></span>
+</header>
+<div id="jsErr" hidden></div>
+<main>
+  <section class="stats" id="stats"></section>
+
+  <div class="card" id="cfgCard">
+    <h2>当前使用的配置文件</h2>
+    <div id="cfgInfo" class="cfg"><span class="muted">等待 /tuning/state …</span></div>
+  </div>
+
+  <div class="toolbar">
+    <span class="tlab">预设：</span>
+    <span id="presets" class="toolbar"></span>
+    <span class="tsep"></span>
+    <button id="btnExport" title="把当前生效值导出为 YAML 文件（含原键名与 yaml 映射注释）">导出 YAML</button>
+    <button id="btnReload" title="丢弃本地未同步的改动，重新读取服务端 control.json / yaml">重新载入磁盘值</button>
+    <button id="btnClearLog">清空发送记录</button>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>算法（EKF / YOLO / 瞄准）</h2>
+      <div class="gnote">显示的是当前生效值（不再显示 -1 哨兵）；改动即 publish → control.json → C++ 200ms 内热加载。数值可任意输入，不做上下限夹紧，hint 里是推荐值</div>
+      <div id="g-alg"></div>
+    </div>
+    <div class="card">
+      <h2>运行（模式 / 开火 / 虚拟云台 / 图像）</h2>
+      <div class="gnote">mode_override / fire_enable 立即生效；虚拟云台仅无串口或串口不活跃时生效</div>
+      <div id="g-run"></div>
+    </div>
+    <div class="card">
+      <h2>导航与帧（38B 合并帧）</h2>
+      <div class="gnote">导航字段热改立即生效；帧模式仅启动时决定</div>
+      <div id="g-nav"></div>
+    </div>
+    <div class="card">
+      <h2>相机（海康热调）</h2>
+      <div class="gnote">显示相机当前值（/sentry/raw 实时回显；无相机时取 yaml）；改动即下发 SDK（失败不会回滚 control 值）；吞吐/帧率 0 = 关闭限制/最大；ROI 居中裁切（缩小视场换帧率，无 binning）</div>
+      <div id="g-cam"></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>发送记录（最近 40 条）</h2>
+      <div id="log"></div>
+    </div>
+    <div class="card">
+      <h2>当前生效参数（不含 -1 哨兵，来自 control.json + yaml + /sentry/raw）</h2>
+      <pre id="ctlJson" class="json">{}</pre>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const dec = new TextDecoder();
+
+// ---------------------------------------------------------------------------
+// 小工具
+// ---------------------------------------------------------------------------
+function num(v) { return (typeof v === "number" && isFinite(v)) ? v : null; }
+function ctlNum(c, k) { return (c && typeof c === "object") ? num(c[k]) : null; }
+function ctlBool(c, k) { return (c && typeof c === "object" && typeof c[k] === "boolean") ? c[k] : null; }
+function camNum(c, k) { const cam = (c && typeof c === "object") ? c.camera : null; return (cam && typeof cam === "object") ? num(cam[k]) : null; }
+function rawNum(r, k) { return (r && typeof r === "object") ? num(r[k]) : null; }
+function rawOn(r, k) { return !!(r && r[k]); }
+function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
+function isNum(v) { return typeof v === "number" && isFinite(v); }
+function fmt1(v) { return isNum(v) ? v.toFixed(1) : "--"; }
+function fmt2(v) { return isNum(v) ? v.toFixed(2) : "--"; }
+function fmtG(v) {
+  if (typeof v === "number") {
+    if (!isFinite(v)) return "--";
+    return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(4)));
+  }
+  return String(v);
+}
+function fmtVal(f, v) {
+  const n = Number(v);
+  if (!isFinite(n)) return "";
+  if (f.t === "int") return String(Math.round(n));
+  const s = String(f.step);
+  const d = s.includes(".") ? s.split(".")[1].length : 0;
+  let out = n.toFixed(Math.max(d, 0));
+  if (d > 0) out = out.replace(/0+$/, "").replace(/\.$/, "");
+  return out;
+}
+function normalizeVal(f, v) { return f.t === "int" ? Math.round(Number(v)) : Number(v); }
+
+function setPill(id, cls, text) {
+  const el = $(id);
+  if (!el) return;
+  el.className = "pill " + (cls || "");
+  const b = el.querySelector("b");
+  if (b) b.textContent = text;
+}
+
+function addLog(note, payload, ok) {
+  const box = $("log");
+  if (!box) return;
+  const el = document.createElement("div");
+  el.className = "log-item " + (ok ? "ok" : "bad");
+  const t = document.createElement("span"); t.className = "lt";
+  t.textContent = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+  const n = document.createElement("span"); n.className = "ln"; n.textContent = note;
+  const c = document.createElement("code"); c.textContent = JSON.stringify(payload);
+  el.append(t, n, c);
+  box.prepend(el);
+  while (box.children.length > 40) box.lastChild.remove();
+}
+
+// ---------------------------------------------------------------------------
+// 字段表
+//   k      : control.json 原键名（camera.* 为嵌套）
+//   eff()  : 返回当前「生效值」{v, src, yKey?, rawKey?}
+//            src: control | yaml | camera | follow | default
+//            —— 绝不把 -1 哨兵直接显示出来
+//   min/max: 仅作滑块参考范围，输入框不做夹紧
+// ---------------------------------------------------------------------------
+const FIELDS = [
+  // ---------------- 算法
+  { g:"alg", k:"yolo_conf", t:"float", min:0, max:1, step:0.01, label:"YOLO 置信度阈值", yamlKey:"min_confidence",
+    hint:"推荐 0.5~0.8；未覆盖（或 <=0）时取 yaml min_confidence",
+    eff:(c,y)=>{ const v=ctlNum(c,"yolo_conf"); if(v!==null && v>0) return {v,src:"control"};
+      const yv=num(y&&y.min_confidence); return yv!==null?{v:yv,src:"yaml",yKey:"min_confidence"}:{v:0.5,src:"default"}; } },
+  { g:"alg", k:"ekf_accel_var", t:"float", min:1, max:10000, step:10, label:"EKF 加速度方差 v1",
+    hint:"推荐 100（更稳 50 / 更灵敏 400）",
+    eff:(c)=>{ const v=ctlNum(c,"ekf_accel_var"); return v!==null?{v,src:"control"}:{v:100,src:"default"}; } },
+  { g:"alg", k:"ekf_angular_var", t:"float", min:1, max:10000, step:10, label:"EKF 角加速度方差 v2",
+    hint:"推荐 400（更稳 200 / 更灵敏 1600）",
+    eff:(c)=>{ const v=ctlNum(c,"ekf_angular_var"); return v!==null?{v,src:"control"}:{v:400,src:"default"}; } },
+  { g:"alg", k:"ekf_meas_scale", t:"float", min:0.05, max:20, step:0.05, label:"EKF 观测噪声倍率 R×",
+    hint:"推荐 1.0（<1 更信观测，>1 更信预测、更平滑）",
+    eff:(c)=>{ const v=ctlNum(c,"ekf_meas_scale"); return v!==null?{v,src:"control"}:{v:1,src:"default"}; } },
+  { g:"alg", k:"min_detect_count", t:"int", min:0, max:50, step:1, label:"最少连续检测帧", yamlKey:"min_detect_count",
+    hint:"推荐 5；未覆盖（或 <=0）时取 yaml min_detect_count",
+    eff:(c,y)=>{ const v=ctlNum(c,"min_detect_count"); if(v!==null && v>0) return {v,src:"control"};
+      const yv=num(y&&y.min_detect_count); return yv!==null?{v:yv,src:"yaml",yKey:"min_detect_count"}:{v:5,src:"default"}; } },
+  { g:"alg", k:"max_temp_lost", t:"int", min:0, max:500, step:1, label:"最大丢失帧数", yamlKey:"max_temp_lost_count",
+    hint:"推荐 25；未覆盖（或 <=0）时取 yaml max_temp_lost_count",
+    eff:(c,y)=>{ const v=ctlNum(c,"max_temp_lost"); if(v!==null && v>0) return {v,src:"control"};
+      const yv=num(y&&y.max_temp_lost_count); return yv!==null?{v:yv,src:"yaml",yKey:"max_temp_lost_count"}:{v:25,src:"default"}; } },
+  { g:"alg", k:"delay_time", t:"float", min:0, max:0.2, step:0.005, label:"预测提前量 s", yamlKey:"high_speed_delay_time",
+    hint:"推荐 0.02~0.03；未覆盖（<0）时取 yaml high_speed_delay_time / low_speed_delay_time",
+    eff:(c,y)=>{ const v=ctlNum(c,"delay_time"); if(v!==null && v>=0) return {v,src:"control"};
+      const hs=num(y&&y.high_speed_delay_time); return hs!==null?{v:hs,src:"yaml",yKey:"high_speed_delay_time"}:{v:0.026,src:"default"}; },
+    dyn:(e,c,y)=>{ const hs=num(y&&y.high_speed_delay_time), ls=num(y&&y.low_speed_delay_time), ds=num(y&&y.decision_speed);
+      if(hs!==null && ls!==null) return "yaml 默认：高速 " + hs + " s / 低速 " + ls + " s" + (ds!==null ? "（decision_speed=" + ds + "）" : "") + "；当前生效 " + fmtG(e.v) + " s（" + srcDesc(e) + "）";
+      return ""; } },
+  { g:"alg", k:"yaw_offset_deg", t:"float", min:-10, max:10, step:0.1, label:"Yaw 叠加偏角 °", yamlKey:"yaw_offset",
+    hint:"推荐 0；叠加在 yaml yaw_offset 之上（总偏角 = yaml + 本值）",
+    eff:(c)=>{ const v=ctlNum(c,"yaw_offset_deg"); return v!==null?{v,src:"control"}:{v:0,src:"default"}; },
+    dyn:(e,c,y)=>{ const base=num(y&&y.yaw_offset); if(base===null) return "";
+      const total=base + Number(e.v||0); return "yaml yaw_offset=" + base + "° + 本值 " + fmtG(e.v) + "° → 总偏角 " + fmtG(Number(total.toFixed(3))) + "°"; } },
+  { g:"alg", k:"pitch_offset_deg", t:"float", min:-10, max:10, step:0.1, label:"Pitch 叠加偏角 °", yamlKey:"pitch_offset",
+    hint:"推荐 0；叠加在 yaml pitch_offset 之上（总偏角 = yaml + 本值）",
+    eff:(c)=>{ const v=ctlNum(c,"pitch_offset_deg"); return v!==null?{v,src:"control"}:{v:0,src:"default"}; },
+    dyn:(e,c,y)=>{ const base=num(y&&y.pitch_offset); if(base===null) return "";
+      const total=base + Number(e.v||0); return "yaml pitch_offset=" + base + "° + 本值 " + fmtG(e.v) + "° → 总偏角 " + fmtG(Number(total.toFixed(3))) + "°"; } },
+  { g:"alg", k:"shoot_gate_deg", t:"float", min:0.05, max:30, step:0.05, label:"开火门限 °", yamlKey:"first_tolerance",
+    hint:"推荐 2", warn:"⚠ 当前 C++ 无消费点（只写 tuning，不参与实际开火判定）",
+    eff:(c)=>{ const v=ctlNum(c,"shoot_gate_deg"); return v!==null?{v,src:"control"}:{v:2,src:"default"}; },
+    dyn:(e,c,y)=>{ const ft=num(y&&y.first_tolerance), st=num(y&&y.second_tolerance);
+      if(ft!==null || st!==null) return "yaml 实际开火容差：first_tolerance=" + fmtG(ft) + "° / second_tolerance=" + fmtG(st) + "°（改本项不影响它们）";
+      return ""; } },
+
+  // ---------------- 运行
+  { g:"run", k:"mode_override", t:"enum", label:"模式覆盖",
+    opts:[[-1, "跟随电控（当前模式）"], [0, "强制待机 (0)"], [1, "强制自瞄 (1)"]],
+    hint:"默认跟随电控上报 mode；0/1 强制覆盖",
+    eff:(c)=>{ const v=ctlNum(c,"mode_override"); if(v===0 || v===1) return {v,src:"control"};
+      return {v:-1,src:"follow"}; },
+    dyn:(e,c,y,r)=>{ const ms=(r && r.mode_str) ? r.mode_str : "--";
+      return e.src==="follow" ? "跟随电控：当前电控 mode=" + ms : "已强制 mode=" + fmtG(e.v) + "（电控当前上报 " + ms + "）"; } },
+  { g:"run", k:"fire_enable", t:"bool", label:"允许开火",
+    hint:"推荐 true；false = 即使满足条件也不发 shoot",
+    eff:(c)=>{ const v=ctlBool(c,"fire_enable"); return v!==null?{v,src:"control"}:{v:true,src:"default"}; } },
+  { g:"run", k:"bullet_speed_sim", t:"float", min:10, max:30, step:0.5, label:"弹速模拟 m/s",
+    hint:"推荐 22~30；仅无串口/虚拟云台时使用",
+    eff:(c)=>{ const v=ctlNum(c,"bullet_speed_sim"); return v!==null?{v,src:"control"}:{v:22,src:"default"}; },
+    dyn:(e,c,y,r)=>{ const bs=rawNum(r,"bullet_speed"); return bs!==null ? "当前 /sentry/raw bullet_speed=" + fmt2(bs) + " m/s（实车弹速以串口上报为准）" : ""; } },
+  { g:"run", k:"sim_yaw_deg", t:"float", min:-180, max:180, step:1, label:"虚拟云台 Yaw °",
+    hint:"推荐 0；仅无串口或串口不活跃时生效",
+    eff:(c)=>{ const v=ctlNum(c,"sim_yaw_deg"); return v!==null?{v,src:"control"}:{v:0,src:"default"}; } },
+  { g:"run", k:"sim_pitch_deg", t:"float", min:-60, max:60, step:1, label:"虚拟云台 Pitch °",
+    hint:"推荐 0；仅无串口或串口不活跃时生效",
+    eff:(c)=>{ const v=ctlNum(c,"sim_pitch_deg"); return v!==null?{v,src:"control"}:{v:0,src:"default"}; } },
+  { g:"run", k:"sim_sweep", t:"bool", label:"虚拟云台正弦扫动",
+    hint:"推荐 false；30°/10° 正弦扫动（周期 4s / 3s）",
+    eff:(c)=>{ const v=ctlBool(c,"sim_sweep"); return v!==null?{v,src:"control"}:{v:false,src:"default"}; } },
+  { g:"run", k:"img_fps", t:"float", min:1, max:60, step:1, label:"图像推送帧率 fps",
+    hint:"推荐 15（越大越吃带宽）",
+    eff:(c)=>{ const v=ctlNum(c,"img_fps"); return v!==null?{v,src:"control"}:{v:15,src:"default"}; } },
+  { g:"run", k:"jpeg_quality", t:"int", min:20, max:95, step:1, label:"JPEG 质量",
+    hint:"推荐 70",
+    eff:(c)=>{ const v=ctlNum(c,"jpeg_quality"); return v!==null?{v,src:"control"}:{v:70,src:"default"}; } },
+  { g:"run", k:"img_max_side", t:"int", min:320, max:1920, step:10, label:"图像最长边 px",
+    hint:"推荐 800",
+    eff:(c)=>{ const v=ctlNum(c,"img_max_side"); return v!==null?{v,src:"control"}:{v:800,src:"default"}; } },
+  { g:"run", k:"publish_images", t:"bool", label:"推送图像",
+    hint:"推荐 true；false = 不发 /camera/raw 与 /camera/annotated",
+    eff:(c)=>{ const v=ctlBool(c,"publish_images"); return v!==null?{v,src:"control"}:{v:true,src:"default"}; } },
+
+  // ---------------- 导航与帧
+  { g:"nav", k:"nav_enable", t:"bool", label:"导航使能",
+    hint:"推荐 true；false = 合并帧导航字段恒 0（停车），云台照发",
+    eff:(c)=>{ const v=ctlBool(c,"nav_enable"); return v!==null?{v,src:"control"}:{v:true,src:"default"}; } },
+  { g:"nav", k:"nav_max_vx", t:"float", min:0.05, max:3, step:0.05, label:"导航限速 vx m/s",
+    hint:"推荐 0.8~1.2",
+    eff:(c)=>{ const v=ctlNum(c,"nav_max_vx"); return v!==null?{v,src:"control"}:{v:1.2,src:"default"}; } },
+  { g:"nav", k:"nav_max_wz", t:"float", min:0.05, max:6, step:0.05, label:"导航限速 wz rad/s",
+    hint:"推荐 1.5~2.0",
+    eff:(c)=>{ const v=ctlNum(c,"nav_max_wz"); return v!==null?{v,src:"control"}:{v:2,src:"default"}; } },
+  { g:"nav", k:"nav_timeout_ms", t:"float", min:50, max:5000, step:50, label:"导航指令超时 ms",
+    hint:"推荐 500；超时发 mode=0 停车",
+    eff:(c)=>{ const v=ctlNum(c,"nav_timeout_ms"); return v!==null?{v,src:"control"}:{v:500,src:"default"}; } },
+  { g:"nav", k:"nav_rate_hz", t:"float", min:1, max:50, step:1, label:"下发频率 Hz",
+    hint:"推荐 20；同时决定云台下发频率",
+    eff:(c)=>{ const v=ctlNum(c,"nav_rate_hz"); return v!==null?{v,src:"control"}:{v:20,src:"default"}; } },
+  { g:"nav", k:"frame_mode", t:"enum", label:"帧模式",
+    opts:[["auto", "auto（同 merged）"], ["merged", "merged（38B 合并帧）"], ["legacy", "legacy（回退 29B+13B）"]],
+    hint:"推荐 merged", warn:"⚠ 仅启动时决定 merged 标志；运行中改只影响日志/校验，不会切换帧格式",
+    eff:(c)=>{ const v=(c && typeof c.frame_mode==="string") ? c.frame_mode : null;
+      return v!==null?{v,src:"control"}:{v:"merged",src:"default"}; },
+    dyn:(e,c,y,r)=>{ const fm=rawNum(r,"frame_merged"); if(fm===null) return "";
+      return "当前实际下发帧模式：" + (fm ? "合并帧 38B 'S','X'" : "legacy 29B 'S','P' + 13B 'S','N'"); } },
+  { g:"nav", k:"ros2_enable", t:"bool", label:"ROS2 接口使能",
+    hint:"推荐 true；false = 不订阅/不发布 ROS2 话题",
+    eff:(c)=>{ const v=ctlBool(c,"ros2_enable"); return v!==null?{v,src:"control"}:{v:true,src:"default"}; } },
+
+  // ---------------- 相机（嵌套 camera 对象）
+  { g:"cam", k:"camera.exposure_ms", t:"float", min:0, max:50, step:0.1, label:"曝光 ms", yamlKey:"exposure_ms",
+    hint:"推荐 0.8~3 ms（越小拖影越少，画面太暗就加大）",
+    eff:(c,y,r)=>{ const v=camNum(c,"exposure_ms"); if(v!==null && v>0) return {v,src:"control"};
+      const rv=rawOn(r,"cam_valid") ? rawNum(r,"cam_exposure_ms") : null;
+      if(rv!==null && rv>0) return {v:rv,src:"camera",rawKey:"cam_exposure_ms"};
+      const yv=num(y&&y.exposure_ms); return yv!==null?{v:yv,src:"yaml",yKey:"exposure_ms"}:{v:0.8,src:"default"}; },
+    dyn:(e,c,y,r)=>{ const rv=rawOn(r,"cam_valid") ? rawNum(r,"cam_exposure_ms") : null;
+      const tail = (rv!==null && rv>0) ? "；相机当前实测 " + fmtG(rv) + " ms" : "";
+      return "当前生效 " + fmtG(e.v) + " ms（" + srcDesc(e) + "）" + tail; } },
+  { g:"cam", k:"camera.gain", t:"float", min:0, max:60, step:0.1, label:"增益 dB", yamlKey:"gain",
+    hint:"推荐 8~17 dB",
+    eff:(c,y,r)=>{ const v=camNum(c,"gain"); if(v!==null && v>0) return {v,src:"control"};
+      const rv=rawOn(r,"cam_valid") ? rawNum(r,"cam_gain") : null;
+      if(rv!==null && rv>0) return {v:rv,src:"camera",rawKey:"cam_gain"};
+      const yv=num(y&&y.gain); return yv!==null?{v:yv,src:"yaml",yKey:"gain"}:{v:16.9,src:"default"}; },
+    dyn:(e,c,y,r)=>{ const rv=rawOn(r,"cam_valid") ? rawNum(r,"cam_gain") : null;
+      const tail = (rv!==null && rv>0) ? "；相机当前实测 " + fmtG(rv) + " dB" : "";
+      return "当前生效 " + fmtG(e.v) + " dB（" + srcDesc(e) + "）" + tail; } },
+  { g:"cam", k:"camera.throughput_mbs", t:"float", min:0, max:1000, step:10, label:"USB 吞吐上限 MB/s", yamlKey:"usb_throughput_limit_mbs",
+    hint:"推荐 0（关闭限制跑满）；>0 指定上限 MB/s",
+    eff:(c,y,r)=>{ const v=camNum(c,"throughput_mbs"); if(v!==null && v>=0) return {v,src:"control"};
+      const rv=rawOn(r,"cam_valid") ? rawNum(r,"cam_tp_limit") : null;
+      if(rv!==null) return {v:rv,src:"camera",rawKey:"cam_tp_limit"};
+      const yv=num(y&&y.usb_throughput_limit_mbs); return yv!==null?{v:yv,src:"yaml",yKey:"usb_throughput_limit_mbs"}:{v:0,src:"default"}; },
+    dyn:(e,c,y,r)=>{ const rv=rawOn(r,"cam_valid") ? rawNum(r,"cam_tp_limit") : null;
+      if(rv===null) return "";
+      return "相机当前吞吐上限 " + fmtG(rv) + " MB/s（mode=" + (r.cam_tp_mode_str || "--") + "）；0 = 关闭限制"; } },
+  { g:"cam", k:"camera.max_fps", t:"float", min:0, max:120, step:1, label:"帧率上限 fps", yamlKey:"usb_max_fps",
+    hint:"推荐 0（相机自动最大）；>0 指定上限 fps",
+    eff:(c,y,r)=>{ const v=camNum(c,"max_fps"); if(v!==null && v>=0) return {v,src:"control"};
+      const rv=rawOn(r,"cam_valid") ? (rawOn(r,"cam_fps_enable") ? rawNum(r,"cam_fps_set") : 0) : null;
+      if(rv!==null) return {v:rv,src:"camera",rawKey:"cam_fps_set"};
+      const yv=num(y&&y.usb_max_fps); return yv!==null?{v:yv,src:"yaml",yKey:"usb_max_fps"}:{v:0,src:"default"}; },
+    dyn:(e,c,y,r)=>{ if(!rawOn(r,"cam_valid")) return "";
+      return "相机：设定 " + fmtG(rawNum(r,"cam_fps_set")) + " fps / 生效上限 " + fmtG(rawNum(r,"cam_fps_result")) + " fps / 实测 " + fmt1(rawNum(r,"cam_capture_fps")) + " fps"; } },
+  { g:"cam", k:"camera.roi_w", t:"int", min:0, max:4096, step:1, label:"ROI 宽 px", yamlKey:"usb_roi_width",
+    hint:"推荐 0（全幅 3072）；>0 居中裁切宽度",
+    eff:(c,y,r)=>{ const v=camNum(c,"roi_w"); if(v!==null && v>=0) return {v,src:"control"};
+      const rv=rawOn(r,"cam_valid") ? rawNum(r,"cam_width") : null;
+      if(rv!==null && rv>0) return {v:rv,src:"camera",rawKey:"cam_width"};
+      const yv=num(y&&y.usb_roi_width); return yv!==null?{v:yv,src:"yaml",yKey:"usb_roi_width"}:{v:0,src:"default"}; },
+    dyn:(e,c,y,r)=>{ if(!rawOn(r,"cam_valid")) return "";
+      return "相机当前分辨率 " + fmtG(rawNum(r,"cam_width")) + "×" + fmtG(rawNum(r,"cam_height")) + "（0 = 全幅）"; } },
+  { g:"cam", k:"camera.roi_h", t:"int", min:0, max:4096, step:1, label:"ROI 高 px", yamlKey:"usb_roi_height",
+    hint:"推荐 0（全幅 2048）；>0 居中裁切高度",
+    eff:(c,y,r)=>{ const v=camNum(c,"roi_h"); if(v!==null && v>=0) return {v,src:"control"};
+      const rv=rawOn(r,"cam_valid") ? rawNum(r,"cam_height") : null;
+      if(rv!==null && rv>0) return {v:rv,src:"camera",rawKey:"cam_height"};
+      const yv=num(y&&y.usb_roi_height); return yv!==null?{v:yv,src:"yaml",yKey:"usb_roi_height"}:{v:0,src:"default"}; },
+    dyn:(e,c,y,r)=>{ if(!rawOn(r,"cam_valid")) return "";
+      return "相机当前分辨率 " + fmtG(rawNum(r,"cam_width")) + "×" + fmtG(rawNum(r,"cam_height")) + "（0 = 全幅）"; } },
+];
+
+const GROUPS = ["alg", "run", "nav", "cam"];
+const WANTED = ["/sentry/raw", "/tuning/state"];
+
+const PRESETS = [
+  { name:"EKF 更稳", patch:{ ekf_accel_var:50, ekf_angular_var:200, ekf_meas_scale:0.7 } },
+  { name:"EKF 更灵敏", patch:{ ekf_accel_var:400, ekf_angular_var:1600, ekf_meas_scale:1.3 } },
+  { name:"偏角归零", patch:{ yaw_offset_deg:0, pitch_offset_deg:0 } },
+  { name:"关开火", patch:{ fire_enable:false } },
+  { name:"开开火", patch:{ fire_enable:true } },
+  { name:"相机满速", patch:{ "camera.throughput_mbs":0, "camera.max_fps":0 } },
+  { name:"限 30fps", patch:{ "camera.max_fps":30 } },
+  { name:"ROI 1920×1080", patch:{ "camera.roi_w":1920, "camera.roi_h":1080 } },
+  { name:"ROI 全幅", patch:{ "camera.roi_w":0, "camera.roi_h":0 } },
+  { name:"曝光 0.8ms", patch:{ "camera.exposure_ms":0.8 } },
+];
+
+// 顶部实时状态瓦片（数据来自 /sentry/raw）
+const STATS = [
+  { id:"stMode",   label:"模式", get:r => (r.mode_str || "--") + " (mode=" + r.mode + ")" },
+  { id:"stFps",    label:"处理 fps / 接收 rx_hz", get:r => fmt2(r.fps) + " / " + fmt2(r.rx_hz) },
+  { id:"stCost",   label:"耗时 yolo / loop ms", get:r => fmt1(r.yolo_ms) + " / " + fmt1(r.loop_ms) },
+  { id:"stTarget", label:"目标数 / 锁定 / 距离 m", get:r => `${r.target_num ?? 0} / ${r.target_lock ? "锁定" : "未锁"} / ${fmt2(r.tg_dist ?? r.dist)}` },
+  { id:"stAim",    label:"瞄准有效 / 开火 / 弹量", get:r => `${r.aim_valid ? "是" : "否"} / ${r.cmd_fire ? "开火" : "停"} / ${r.bullet_count ?? "--"}` },
+  { id:"stYaw",    label:"云台 yaw cmd/act/err °", get:r => `${fmt1(r.cmd_yaw_deg)} / ${fmt1(r.gimbal_yaw_deg)} / ${fmt1(r.err_yaw_deg)}` },
+  { id:"stPitch",  label:"云台 pitch cmd/act/err °", get:r => `${fmt1(r.cmd_pitch_deg)} / ${fmt1(r.gimbal_pitch_deg)} / ${fmt1(r.err_pitch_deg)}` },
+  { id:"stLink",   label:"串口 / 相机 / 帧有效", get:r => `${r.serial_ok ? "通" : "断"} / ${r.camera_ok ? "出帧" : "无帧"} / ${r.cam_valid ? "有效" : "--"}` },
+  { id:"stCam",    label:"相机 fps / 带宽 MB/s / 分辨率", get:r => `${fmt1(r.cam_capture_fps)} / ${fmt1(r.cam_bandwidth_mbs ?? r.cam_usb_mbps)} / ${r.cam_width ?? "--"}×${r.cam_height ?? "--"}` },
+  { id:"stUsb",    label:"USB 速率 / 代数 / 链路 Mbps / 吞吐上限", get:r => `${fmt1(r.cam_usb_mbps)} / ${r.cam_usb_gen || "--"} / ${fmt1(r.cam_link_mbps)} / ${fmt1(r.cam_tp_limit)}` },
+  { id:"stCamFps", label:"相机 fps 设定 / 生效上限 / 单帧 MB", get:r => `${fmt1(r.cam_fps_set)} / ${fmt1(r.cam_fps_result)} / ${fmt1(r.cam_payload_mb)}` },
+  { id:"stExpGain", label:"相机曝光 ms / 增益 dB / 像素格式", get:r => `${fmt2(r.cam_exposure_ms)} / ${fmt2(r.cam_gain)} / ${r.cam_pixfmt ?? "--"}` },
+  { id:"stNav",    label:"导航 mode / vx / wz / 合并帧", get:r => `${r.nav_mode ?? "--"} / ${fmt2(r.nav_vx)} / ${fmt2(r.nav_wz)} / ${r.frame_merged ? "合并" : "legacy"}` },
+  { id:"stRos2",   label:"ROS2 ok/en · pub / enemy / autoaim", get:r => `${r.ros2_ok ? 1 : 0}/${r.ros2_enable ? 1 : 0} · ${r.ros2_pub_count ?? 0} / ${r.ros2_enemy_msgs ?? 0} / ${r.ros2_autoaim_msgs ?? 0}` },
+];
+
+// ---------------------------------------------------------------------------
+// 全局状态
+// ---------------------------------------------------------------------------
+const state = {
+  ws: null, want: true,
+  channels: {}, topicToChannel: {}, subIdToTopic: {}, nextSub: 1, subscribed: new Set(),
+  raw: null, rawAt: 0,
+  ctl: {}, yaml: {}, config: {}, ctlPath: "",
+  ctlSeen: false, ctlAt: 0,
+  touched: {}, pending: {}, timers: {},
+  statsTimer: null, _cfgHtml: "",
+};
+const rowEls = {};   // k -> { row, badge, range, num, sel, sw, dyn }
+
+// ---------------------------------------------------------------------------
+// 生效值 / 来源描述
+// ---------------------------------------------------------------------------
+function srcDesc(e) {
+  if (e.src === "control") return "control.json 已覆盖";
+  if (e.src === "yaml") return "yaml " + (e.yKey || "") + " 当前值";
+  if (e.src === "camera") return "相机当前值 /sentry/raw " + (e.rawKey || "");
+  if (e.src === "follow") return "跟随电控";
+  return "代码默认";
+}
+function badgeText(e) {
+  if (e.src === "control") return "调参覆盖";
+  if (e.src === "yaml") return "yaml 默认";
+  if (e.src === "camera") return "相机当前";
+  if (e.src === "follow") return "跟随电控";
+  return "代码默认";
+}
+
+function effectiveAll() {
+  const c = state.ctl || {}, y = state.yaml || {}, r = state.raw || {};
+  const out = {};
+  for (const f of FIELDS) {
+    const e = f.eff(c, y, r);
+    const v = (e.src === "follow") ? "follow" : e.v;
+    if (f.k.startsWith("camera.")) {
+      if (!out.camera) out.camera = {};
+      out.camera[f.k.slice(7)] = v;
+    } else {
+      out[f.k] = v;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 字段 DOM
+// ---------------------------------------------------------------------------
+function payloadFor(k, v) {
+  if (k.startsWith("camera.")) {
+    const cam = {};
+    cam[k.slice(7)] = v;
+    return { camera: cam };
+  }
+  const o = {};
+  o[k] = v;
+  return o;
+}
+
+function setBadge(f, e) {
+  const r = rowEls[f.k];
+  if (!r) return;
+  r.badge.textContent = badgeText(e);
+  r.badge.className = "badge " + (e.src === "control" ? "set" : "");
+  r.row.classList.toggle("unset", e.src !== "control");
+}
+
+function setDyn(f, e, c, y, r) {
+  const rec = rowEls[f.k];
+  if (!rec || !rec.dyn) return;
+  let text = "";
+  if (f.dyn) text = f.dyn(e, c, y, r) || "";
+  if (!text) text = "当前生效 " + fmtG(e.v) + "（" + srcDesc(e) + "）";
+  rec.dyn.textContent = text;
+}
+
+function setFieldDOM(f, v) {
+  const r = rowEls[f.k];
+  if (!r) return;
+  if (f.t === "bool") {
+    const on = !!v;
+    r.sw.dataset.on = on ? "1" : "0";
+    r.sw.setAttribute("aria-checked", on ? "true" : "false");
+    r.sw.querySelector(".swtxt").textContent = on ? "ON" : "OFF";
+  } else if (f.t === "enum") {
+    r.sel.value = String(v);
+    if (r.sel.value !== String(v)) r.sel.value = String(f.opts[0][0]);
+  } else {
+    const n = Number(v);
+    if (!isFinite(n)) return;
+    // 滑块只做可视化（夹在参考范围内）；输入框保留真实值（不做夹紧）
+    r.range.value = clamp(n, f.min, f.max);
+    r.num.value = fmtVal(f, n);
+  }
+}
+
+function markTouched(k) { state.touched[k] = true; }
+function clearPending(k) {
+  if (state.timers[k]) { clearTimeout(state.timers[k]); state.timers[k] = null; }
+  delete state.pending[k];
+}
+function scheduleSend(f, v, delay) {
+  state.pending[f.k] = normalizeVal(f, v);
+  if (state.timers[f.k]) clearTimeout(state.timers[f.k]);
+  state.timers[f.k] = setTimeout(() => { state.timers[f.k] = null; flushSend(f); }, delay);
+}
+function flushSend(f) {
+  if (state.timers[f.k]) { clearTimeout(state.timers[f.k]); state.timers[f.k] = null; }
+  if (!(f.k in state.pending)) return;
+  const v = state.pending[f.k];
+  delete state.pending[f.k];
+  sendTuning(payloadFor(f.k, v), f.label);
+}
+
+function sendTuning(payload, note) {
+  if (!state.ws || state.ws.readyState !== 1) {
+    addLog((note || "调参") + "（未连接，未发送）", payload, false);
+    return;
+  }
+  state.ws.send(JSON.stringify({ op: "publish", topic: "/tuning", data: payload }));
+  addLog(note || "调参", payload, true);
+}
+
+function makeField(f) {
+  const row = document.createElement("div");
+  row.className = "field";
+  const head = document.createElement("div"); head.className = "fhead";
+  const lab = document.createElement("label"); lab.textContent = f.label;
+  const pn = document.createElement("code"); pn.className = "pname"; pn.textContent = f.k;
+  const badge = document.createElement("span"); badge.className = "badge"; badge.textContent = "默认";
+  head.append(lab, pn, badge);
+  row.append(head);
+
+  const ctrl = document.createElement("div"); ctrl.className = "fctrl";
+  const rec = { row, badge };
+
+  if (f.t === "bool") {
+    const sw = document.createElement("button");
+    sw.type = "button"; sw.className = "sw"; sw.dataset.on = "0";
+    sw.setAttribute("role", "switch");
+    const knob = document.createElement("span"); knob.className = "knob";
+    const txt = document.createElement("span"); txt.className = "swtxt"; txt.textContent = "OFF";
+    sw.append(knob, txt);
+    sw.onclick = () => {
+      const nv = sw.dataset.on !== "1";
+      setFieldDOM(f, nv);
+      markTouched(f.k);
+      clearPending(f.k);
+      sendTuning(payloadFor(f.k, nv), f.label);
+    };
+    ctrl.append(sw);
+    rec.sw = sw;
+  } else if (f.t === "enum") {
+    const sel = document.createElement("select");
+    sel.className = "sel";
+    for (const [val, text] of f.opts) {
+      const o = document.createElement("option");
+      o.value = String(val); o.textContent = text;
+      sel.append(o);
+    }
+    sel.onchange = () => {
+      let v = sel.value;
+      if (typeof f.opts[0][0] === "number") v = Number(v);
+      markTouched(f.k);
+      clearPending(f.k);
+      sendTuning(payloadFor(f.k, v), f.label);
+    };
+    ctrl.append(sel);
+    rec.sel = sel;
+  } else {
+    const range = document.createElement("input");
+    range.type = "range"; range.className = "rng";
+    range.min = f.min; range.max = f.max; range.step = f.step; range.value = f.min;
+    const num = document.createElement("input");
+    num.type = "number"; num.className = "num";
+    num.step = f.step;
+    range.oninput = () => {
+      const v = parseFloat(range.value);
+      if (!isFinite(v)) return;
+      num.value = fmtVal(f, v);
+      markTouched(f.k);
+      scheduleSend(f, v, 90);
+    };
+    range.onchange = () => flushSend(f);
+    num.oninput = () => {
+      const v = parseFloat(num.value);
+      if (!isFinite(v)) return;
+      range.value = clamp(v, f.min, f.max);
+      markTouched(f.k);
+      scheduleSend(f, v, 280);
+    };
+    num.onchange = () => {
+      let v = parseFloat(num.value);
+      if (!isFinite(v)) {
+        setFieldDOM(f, (f.k in state.pending) ? state.pending[f.k] : (rowEls[f.k] ? rowEls[f.k].num.value : ""));
+        return;
+      }
+      // 不做上下限夹紧：输入多少发多少（int 取整）
+      if (f.t === "int") v = Math.round(v);
+      setFieldDOM(f, v);
+      markTouched(f.k);
+      clearPending(f.k);
+      sendTuning(payloadFor(f.k, v), f.label);
+    };
+    ctrl.append(range, num);
+    rec.range = range; rec.num = num;
+  }
+  row.append(ctrl);
+
+  const hint = document.createElement("div"); hint.className = "fhint";
+  hint.textContent = f.hint || "";
+  row.append(hint);
+  if (f.warn) {
+    const w = document.createElement("div"); w.className = "fwarn";
+    w.textContent = f.warn;
+    row.append(w);
+  }
+  const dyn = document.createElement("div"); dyn.className = "fdyn";
+  row.append(dyn);
+  rec.dyn = dyn;
+  rowEls[f.k] = rec;
+  return row;
+}
+
+// ---------------------------------------------------------------------------
+// 应用服务端状态（control.json + yaml + raw）到界面
+// ---------------------------------------------------------------------------
+function applyState(force) {
+  const c = state.ctl || {}, y = state.yaml || {}, r = state.raw || {};
+  $("ctlJson").textContent = JSON.stringify(effectiveAll(), null, 2);
+  for (const f of FIELDS) {
+    if (force) delete state.touched[f.k];
+    if (!force && state.touched[f.k]) continue;
+    const e = f.eff(c, y, r);
+    setFieldDOM(f, e.v);
+    setBadge(f, e);
+    setDyn(f, e, c, y, r);
+  }
+  renderConfig();
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+}
+
+function renderConfig() {
+  const box = $("cfgInfo");
+  if (!box) return;
+  const cfg = state.config || {};
+  const html = [
+    "运行配置 yaml：<b>" + esc(cfg.path || "等待 /tuning/state …") + "</b>",
+    "源配置 yaml：<b>" + esc(cfg.source || "--") + "</b>" + (cfg.generated ? "（生成于 " + esc(cfg.generated) + "）" : ""),
+    "调参文件：<b>" + esc(state.ctlPath || "--") + "</b>",
+  ].join("<br>");
+  if (state._cfgHtml !== html) { state._cfgHtml = html; box.innerHTML = html; }
+}
+
+// ---------------------------------------------------------------------------
+// 导出 YAML
+// ---------------------------------------------------------------------------
+function yamlScalar(v) {
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(6)));
+  if (v === null || v === undefined) return "null";
+  const s = String(v);
+  if (s === "" || /[:#\-\?\[\]\{\},&*!\|>'"%@`]/.test(s) || /^\s|\s$/.test(s) ||
+      /^(true|false|null|yes|no)$/i.test(s)) {
+    return JSON.stringify(s);
+  }
+  return s;
+}
+
+function buildExportYaml() {
+  const c = state.ctl || {}, y = state.yaml || {}, r = state.raw || {};
+  const cfg = state.config || {};
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const L = [];
+  L.push("# 功能13 实时调参导出（tune.html）");
+  L.push("# 导出时间: " + ts);
+  L.push("# 运行配置 yaml: " + (cfg.path || "--"));
+  L.push("# 源配置 yaml: " + (cfg.source || "--"));
+  if (cfg.generated) L.push("# 配置生成时间: " + cfg.generated);
+  L.push("# 调参文件 control.json: " + (state.ctlPath || "--"));
+  L.push("#");
+  L.push("# control: 当前生效的 33 项参数（-1 哨兵已替换为实际生效值；行尾注释为原键名/来源）");
+  L.push("#          可直接作为 control.json 的内容（mode_override 跟随电控时省略，缺省即跟随）");
+  L.push("control:");
+  for (const f of FIELDS) {
+    if (f.k.startsWith("camera.")) continue;
+    const e = f.eff(c, y, r);
+    if (e.src === "follow") {
+      L.push("  # " + f.k + ": 未覆盖（跟随电控，当前 mode=" + ((r && r.mode_str) || "--") + "）");
+      continue;
+    }
+    L.push("  " + f.k + ": " + yamlScalar(e.v) + "  # 原键 " + f.k + "（" + srcDesc(e) + "）");
+  }
+  L.push("  camera:");
+  for (const f of FIELDS) {
+    if (!f.k.startsWith("camera.")) continue;
+    const e = f.eff(c, y, r);
+    const key = f.k.slice(7);
+    L.push("    " + key + ": " + yamlScalar(e.v) + "  # 原键 camera." + key + "（" + srcDesc(e) + "）");
+  }
+  L.push("");
+  L.push("# yaml: 当前运行配置里的相关原始键（只读参考，来自 " + (cfg.path || "--") + "）");
+  L.push("yaml:");
+  const yk = Object.keys(y);
+  if (!yk.length) L.push("  {}");
+  for (const k of yk) L.push("  " + k + ": " + yamlScalar(y[k]));
+  return L.join("\n") + "\n";
+}
+
+function exportYaml() {
+  const text = buildExportYaml();
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const name = `tune13_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.yaml`;
+  try {
+    if (typeof Blob === "undefined" || typeof URL === "undefined" || !URL.createObjectURL || !document.body) {
+      addLog("当前环境不支持下载", { file: name, bytes: text.length }, false);
+      return text;
+    }
+    const blob = new Blob([text], { type: "text/yaml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    addLog("导出 YAML", { file: name, bytes: text.length }, true);
+  } catch (e) {
+    addLog("导出失败: " + e, { file: name }, false);
+  }
+  return text;
+}
+
+// ---------------------------------------------------------------------------
+// 顶部实时状态
+// ---------------------------------------------------------------------------
+function initStats() {
+  const box = $("stats");
+  for (const s of STATS) {
+    const d = document.createElement("div"); d.className = "stat";
+    const l = document.createElement("div"); l.className = "sl"; l.textContent = s.label;
+    const v = document.createElement("div"); v.className = "sv"; v.id = s.id; v.textContent = "--";
+    d.append(l, v);
+    box.append(d);
+  }
+}
+function scheduleStats() {
+  if (state.statsTimer) return;
+  state.statsTimer = setTimeout(() => { state.statsTimer = null; renderStats(); }, 100);
+}
+function renderStats() {
+  const r = state.raw;
+  if (!r) { setPill("pillRaw", "err", "无数据"); return; }
+  const age = state.rawAt ? (Date.now() - state.rawAt) / 1000 : 999;
+  setPill("pillRaw", age < 3 ? "ok" : "err",
+          age < 3 ? ("在线 " + age.toFixed(1) + "s") : ("离线 " + age.toFixed(0) + "s"));
+  setPill("pillMode", r.mode === 1 ? "ok" : "", r.mode_str || ("mode=" + r.mode));
+  setPill("pillLock", r.target_lock ? "ok" : "", r.target_lock ? "目标锁定" : "无目标");
+  for (const s of STATS) {
+    const el = $(s.id);
+    if (el) el.textContent = s.get(r);
+  }
+  // raw 里的相机/电控实时值会改变「当前生效值」，同步刷新未在编辑的字段
+  applyState(false);
+}
+
+// ---------------------------------------------------------------------------
+// 预设
+// ---------------------------------------------------------------------------
+function initPresets() {
+  const box = $("presets");
+  for (const p of PRESETS) {
+    const b = document.createElement("button");
+    b.textContent = p.name;
+    b.onclick = () => applyPreset(p);
+    box.append(b);
+  }
+}
+function applyPreset(p) {
+  const patch = {};
+  for (const k in p.patch) {
+    const f = FIELDS.find((x) => x.k === k);
+    if (!f) continue;
+    const v = normalizeVal(f, p.patch[k]);
+    setFieldDOM(f, v);
+    markTouched(k);
+    clearPending(k);
+    if (k.startsWith("camera.")) {
+      if (!patch.camera) patch.camera = {};
+      patch.camera[k.slice(7)] = v;
+    } else {
+      patch[k] = v;
+    }
+  }
+  if (Object.keys(patch).length) sendTuning(patch, "预设：" + p.name);
+}
+
+// ---------------------------------------------------------------------------
+// WebSocket（Foxglove 协议 v1）
+// ---------------------------------------------------------------------------
+function subscribeWanted() {
+  const items = [];
+  for (const topic of WANTED) {
+    const cid = state.topicToChannel[topic];
+    if (cid === undefined || state.subscribed.has(topic)) continue;
+    const sid = state.nextSub++;
+    state.subIdToTopic[sid] = topic;
+    state.subscribed.add(topic);
+    items.push({ id: sid, channelId: cid });
+  }
+  if (items.length && state.ws && state.ws.readyState === 1) {
+    state.ws.send(JSON.stringify({ op: "subscribe", subscriptions: items }));
+  }
+}
+function onText(txt) {
+  let msg;
+  try { msg = JSON.parse(txt); } catch (e) { return; }
+  if (msg.op === "advertise" && Array.isArray(msg.channels)) {
+    for (const ch of msg.channels) {
+      state.channels[ch.topic] = ch;
+      state.topicToChannel[ch.topic] = ch.id;
+    }
+    subscribeWanted();
+  }
+}
+function handleTopic(topic, msg) {
+  if (topic === "/sentry/raw") {
+    state.raw = msg;
+    state.rawAt = Date.now();
+    scheduleStats();
+  } else if (topic === "/tuning/state") {
+    state.ctlSeen = true;
+    state.ctlAt = Date.now();
+    state.ctl = (msg.control && typeof msg.control === "object") ? msg.control : {};
+    state.yaml = (msg.yaml && typeof msg.yaml === "object") ? msg.yaml : {};
+    state.config = (msg.config && typeof msg.config === "object") ? msg.config : {};
+    state.ctlPath = msg.path || state.ctlPath;
+    applyState(false);
+  }
+}
+function onBinary(u8) {
+  if (u8.length < 13 || u8[0] !== 1) return;
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const sid = dv.getUint32(1, true);
+  const topic = state.subIdToTopic[sid];
+  if (!topic) return;
+  let msg;
+  try { msg = JSON.parse(dec.decode(u8.subarray(13))); } catch (e) { return; }
+  handleTopic(topic, msg);
+}
+function connect() {
+  const url = $("wsUrl").value.trim();
+  if (!url) return;
+  disconnect(false);
+  state.want = true;
+  setPill("pillWs", "warn", "连接中…");
+  let ws;
+  try {
+    ws = new WebSocket(url, "foxglove.websocket.v1");
+  } catch (e) {
+    setPill("pillWs", "err", "地址错误");
+    addLog("WebSocket 地址错误", { url }, false);
+    return;
+  }
+  ws.binaryType = "arraybuffer";
+  state.ws = ws;
+  ws.onopen = () => {
+    if (state.ws !== ws) return;
+    state.channels = {}; state.topicToChannel = {}; state.subIdToTopic = {};
+    state.nextSub = 1; state.subscribed = new Set();
+    setPill("pillWs", "ok", "已连接");
+    $("btnConn").textContent = "断开";
+    addLog("已连接", { url }, true);
+  };
+  ws.onclose = () => {
+    if (state.ws !== ws) return;
+    state.ws = null;
+    setPill("pillWs", "err", "已断开");
+    $("btnConn").textContent = "连接";
+    if (state.want) setTimeout(connect, 2000);
+  };
+  ws.onerror = () => { if (state.ws === ws) setPill("pillWs", "err", "连接错误"); };
+  ws.onmessage = (ev) => {
+    if (state.ws !== ws) return;
+    if (typeof ev.data === "string") onText(ev.data);
+    else if (ev.data instanceof ArrayBuffer) onBinary(new Uint8Array(ev.data));
+  };
+}
+function disconnect(showPill) {
+  state.want = false;
+  if (state.ws) {
+    const ws = state.ws;
+    state.ws = null;
+    try { ws.close(); } catch (e) {}
+  }
+  if (showPill !== false) {
+    setPill("pillWs", "", "未连接");
+    $("btnConn").textContent = "连接";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 初始化
+// ---------------------------------------------------------------------------
+function init() {
+  for (const g of GROUPS) {
+    const box = $("g-" + g);
+    if (!box) continue;
+    for (const f of FIELDS) if (f.g === g) box.append(makeField(f));
+  }
+  initStats();
+  initPresets();
+
+  $("btnConn").onclick = () => {
+    if (state.ws && state.ws.readyState === 1) disconnect();
+    else connect();
+  };
+  $("wsUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+  $("btnReload").onclick = () => {
+    for (const k in state.timers) clearTimeout(state.timers[k]);
+    state.timers = {}; state.pending = {}; state.touched = {};
+    if (!state.ctlSeen) {
+      addLog("尚未收到 /tuning/state，无法重新载入", {}, false);
+      return;
+    }
+    applyState(true);
+    addLog("重新载入磁盘值", effectiveAll(), true);
+  };
+  $("btnExport").onclick = () => exportYaml();
+  $("btnClearLog").onclick = () => { $("log").innerHTML = ""; };
+
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("ws")) $("wsUrl").value = qs.get("ws");
+  setInterval(() => { if (state.raw) renderStats(); }, 500);
+  connect();
+}
+
+window.addEventListener("error", (ev) => {
+  const el = $("jsErr");
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = "JS 错误: " + (ev.message || ev.error || "unknown");
+});
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+else init();
+</script>
+</body>
+</html>

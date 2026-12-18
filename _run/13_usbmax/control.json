@@ -1,0 +1,19 @@
+{
+  "camera": {
+    "exposure_ms": 0.0,
+    "gain": 17.6,
+    "roi_w": 0,
+    "roi_h": 0
+  },
+  "min_detect_count": 5,
+  "max_temp_lost": 24,
+  "delay_time": 0.025,
+  "yaw_offset_deg": 0.1,
+  "ekf_accel_var": 141.0,
+  "sim_sweep": false,
+  "mode_override": -1,
+  "yolo_conf": 0.8,
+  "ekf_meas_scale": 1.05,
+  "ekf_angular_var": 411.0,
+  "shoot_gate_deg": 4.1
+}

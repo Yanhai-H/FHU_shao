@@ -26,6 +26,9 @@
 #
 # 相机传输调参 UI：启动后浏览器打开 DIR/viewer.html?ws=ws://127.0.0.1:<端口>
 #   「相机传输 / USB 链路」面板可实时拖吞吐上限 / 帧率上限，点应用即热生效。
+# 全参数实时调参 UI：DIR/tune.html?ws=ws://127.0.0.1:<端口>
+#   算法(EKF/YOLO/偏角) / 运行(模式/开火/虚拟云台/图像) / 导航 / 相机 共 33 项，
+#   改动即写 _run/13_usbmax/control.json，sentry_noros 200ms 内热加载生效。
 # 设计原则：自检只报告不阻断。缺相机就黑图，缺串口就虚拟云台，
 #           端口被占就复用/清残留，任何一项失败都能继续跑。
 # =============================================================================
@@ -59,7 +62,7 @@ CFG_NAME="sentry.yaml"                 # 可用 -c 切换
 CFG_SRC="$ROOT/configs/$CFG_NAME"
 CFG_RUN="$RUN/sentry.run.yaml"
 GEN_ARGS=()                            # 透传给 gen_config.py 的参数
-VIZ="$DIR/foxglove_sentry.py"
+VIZ="$DIR/tune13_bridge.py"            # 复用 foxglove_sentry.py + 调参校验/状态广播
 WS_PORT=8765
 WS_PORT_AUTO=1     # 1=端口被外部进程占用时自动顺延；用户显式 --ws-port 则不再改
 PLOT_PORT=9870
@@ -158,7 +161,7 @@ while [ $# -gt 0 ]; do
     --no-camera)   USE_CAMERA=0 ;;
     --no-serial)   USE_SERIAL=0 ;;
     --check)       CHECK_ONLY=1 ;;
-    -h|--help)     sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)     sed -n '3,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)             EXTRA+=("$1") ;;
   esac
   shift
@@ -236,6 +239,9 @@ else
   exit 2
 fi
 mkdir -p "$RUN"
+# 调参文件：可视化服务（tune13_bridge.py）与 C++（--control=）必须共用同一份；
+# 不存在时先建空对象，保留已有内容（里面有上次调好的参数）。
+[ -f "$RUN/control.json" ] || printf '{}\n' > "$RUN/control.json"
 
 # =============================================================================
 sec "1. 相机"
@@ -361,6 +367,7 @@ port_holder() { ss -ltnpe 2>/dev/null | grep ":$1 " | sed -n 's/.*cgroup:\([^ ]*
 if [ "$USE_FOXGLOVE" -eq 1 ]; then
   if port_busy $WS_PORT; then
     warn "端口 $WS_PORT 已被占用，先尝试清理上次残留的可视化服务"
+    pkill -f tune13_bridge.py 2>/dev/null
     pkill -f foxglove_sentry.py 2>/dev/null
     sleep 1
   fi
@@ -475,7 +482,8 @@ if [ "$USE_FOXGLOVE" -eq 1 ]; then
   done
   if port_busy $WS_PORT; then
     ok "可视化服务已就绪 ws://127.0.0.1:$WS_PORT (pid $VIZ_PID)"
-    info "HTML 查看器（含相机传输调参面板）: ${DIR#$ROOT/}/viewer.html?ws=ws://127.0.0.1:$WS_PORT"
+    info "HTML 查看器（相机传输面板）: ${DIR#$ROOT/}/viewer.html?ws=ws://127.0.0.1:$WS_PORT"
+    info "全参数调参页面: ${DIR#$ROOT/}/tune.html?ws=ws://127.0.0.1:$WS_PORT"
   else
     bad "可视化服务启动失败，日志尾部："
     tail -5 "$RUN/viz.log" | sed 's/^/      /'
@@ -487,6 +495,8 @@ fi
 
 sec "7. 启动哨兵"
 ARGS=("$CFG_RUN")
+# 必须与可视化服务写的是同一份 control.json，否则调参写了 C++ 读不到
+ARGS+=("--control=$RUN/control.json")
 [ "$USE_CAMERA" -eq 0 ] && ARGS+=(--no-camera)
 [ "$USE_SERIAL" -eq 0 ] && ARGS+=(--no-serial)
 # ⚠ 机器可读：C++ 的 cv::CommandLineParser 只认 --key=value，空格写法会把值丢成 0
@@ -509,6 +519,7 @@ fi
 printf '\n  %s连接：ws://127.0.0.1:%s%s\n' "$D" "$WS_PORT" "$N"
 printf '  %s布局：%s/Youhua.json（Layouts → Import from file）%s\n' "$D" "${DIR#$ROOT/}" "$N"
 printf '  %s查看器：file://%s/viewer.html?ws=ws://127.0.0.1:%s（相机传输面板在左侧卡片）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
+printf '  %s调参：file://%s/tune.html?ws=ws://127.0.0.1:%s（33 项全参数实时调参）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
 printf '  %s命令：build/sentry_noros %s%s\n' "$D" "${ARGS[*]}" "$N"
 printf '  %s退出：Ctrl+C%s\n\n' "$D" "$N"
 

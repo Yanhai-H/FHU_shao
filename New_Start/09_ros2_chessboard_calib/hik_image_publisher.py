@@ -166,6 +166,25 @@ class HikSource:
         finally:
             self.cam.MV_CC_FreeImageBuffer(frame)
 
+    # ---- 运行时热调曝光/增益（功能10 标定采集预览的滑块用；功能9 也复用）
+
+    def set_exposure_us(self, us):
+        """热改曝光时间（微秒）；返回 MV_CC_SetFloatValue 返回码，0=成功。"""
+        return self.cam.MV_CC_SetFloatValue("ExposureTime", float(us))
+
+    def set_gain(self, db):
+        """热改增益（dB）；返回 MV_CC_SetFloatValue 返回码，0=成功。"""
+        return self.cam.MV_CC_SetFloatValue("Gain", float(db))
+
+    def get_float_range(self, name):
+        """读相机 float 节点的 [min, max, cur]；读失败返回 None。"""
+        m = self.mvs
+        st = m.MVCC_FLOATVALUE()
+        m.memset(m.byref(st), 0, m.sizeof(st))
+        if self.cam.MV_CC_GetFloatValue(name, st) != 0:
+            return None
+        return [float(st.fMin), float(st.fMax), float(st.fCurValue)]
+
     def close(self):
         try:
             self.cam.MV_CC_StopGrabbing()

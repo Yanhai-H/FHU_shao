@@ -1,0 +1,20 @@
+[v14] 功能14.1 调参（43B 上行/29B 下行）：/tuning（含 yaml 段）、/camera/tune、/startup 写入经 tune_schema 校验；/tuning/state 以 4Hz 广播
+[v14] 通道描述：/sentry/raw=(空)，/sentry/pnp=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate
+[v14] Foxglove WebSocket: ws://127.0.0.1:18866
+[v14] UDP 9870 已绑定（plot）
+[v14] UDP 9874 已绑定（raw）
+[v14] 就绪：Foxglove 打开 ws://127.0.0.1:18866
+[v14] 通信: 上行 43 B 'S','P' (GimbalToVision) / 下行 29 B 'S','P' (VisionToGimbal)；无雷达、无导航帧
+[v14] 控制文件: /home/feihu/sp_vision_25/_run/14.1_serial/control.json（Publish 面板发 /tuning 即可热调参）
+[v14] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
+[v14] UDP 9875 已绑定（ann）
+[v14] + 客户端 127.0.0.1:40346（共 1）
+[v14]   127.0.0.1 订阅 2 路（新增 2）：/tuning/state, /sentry/raw
+[v14] yaml 调参 已写入 ← /tuning [threshold]
+[v14] 调参 已写入 ← /tuning [tx_rate_hz]
+[v14] 启动项 已写入 ← /startup [mode]（下次启动生效）
+[v14] [!] 图在发（430 帧），但没有任何 Image 面板订阅图像通道 → 界面必然空白
+[v14] [!]   原因：当前布局里的 Image 面板没带 imageTopic（多半是旧布局）
+[v14] [!]   修法1：Foxglove → 左上 Layouts → Import from file → 选 /home/feihu/sp_vision_25/New_Start/14.1_sentry_serial_tuning/layout.json
+[v14] [!]   修法2：点 Image 面板左上角的下拉框，手动选 /camera/raw、/camera/annotated
+[v14] 统计: plot=649 img=260/260 客户端=1 通道=38 图像订阅=0

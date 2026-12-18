@@ -41,6 +41,11 @@ std::list<Target> Tracker::track(
     max_temp_lost_count_ = tuning().max_temp_lost;
     normal_temp_lost_count_ = tuning().max_temp_lost;
   }
+  // 功能13.1：yaml 参数热覆盖（control.json 的 yaml 段；空/<=0 表示沿用 yaml）
+  if (!tuning().enemy_color.empty())
+    enemy_color_ = (tuning().enemy_color == "red") ? Color::red : Color::blue;
+  if (tuning().outpost_max_temp_lost > 0)
+    outpost_max_temp_lost_count_ = tuning().outpost_max_temp_lost;
 
   // 时间间隔过长，说明可能发生了相机离线
   if (state_ != "lost" && dt > 0.1) {

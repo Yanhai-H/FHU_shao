@@ -88,11 +88,13 @@ def main(argv=None):
     ap.add_argument("--com-port", default=None,
                     help="串口云台设备（默认取 sentry.yaml 的 com_port，没有则 /dev/gimbal）")
     ap.add_argument("--exposure-ms", type=float, default=None,
-                    help="覆盖配置里的曝光 ms（画面太暗就加大，如 10）")
+                    help="覆盖当前相机曝光 ms（默认取 sentry.yaml 的 exposure_ms）")
     ap.add_argument("--gain", type=float, default=None,
-                    help="覆盖配置里的增益 dB（画面太暗可加到 16~24）")
+                    help="覆盖当前相机增益 dB（默认取 sentry.yaml 的 gain）")
     ap.add_argument("--out", default=os.path.join(HERE, "_run", "calibration_handeye.yaml"),
                     help="输出配置文件路径")
+    ap.add_argument("--data-dir", default=os.path.join(HERE, "_run", "img_with_q"),
+                    help="采集数据目录（有图时检查内参主点与图像分辨率是否匹配）")
     args = ap.parse_args(argv)
 
     base = load_yaml(args.base, must_exist=True)
@@ -141,17 +143,30 @@ def main(argv=None):
         "camera_matrix": K,
         "distort_coeffs": D,
     }
+    # 手眼标定单帧重投影误差上限（px）：超过的帧会被标定程序丢弃
+    out_map["max_reproj_px"] = float(base.get("max_reproj_px", 5.0))
     # 供 capture / capture_serial 使用
-    for key in ("image_width", "image_height", "exposure_ms", "gain", "vid_pid",
+    for key in ("image_width", "image_height", "vid_pid",
                 "quaternion_canid", "bullet_speed_canid", "send_canid", "can_interface"):
         if key in base:
             out_map[key] = base[key]
+    # 当前相机参数：优先取 sentry.yaml（现场正在用的配置），没有再用 calibration.yaml 兜底
+    cam_src = []
+    for key in ("exposure_ms", "gain"):
+        if key in sentry:
+            out_map[key] = sentry[key]
+            cam_src.append(key)
+        elif key in base:
+            out_map[key] = base[key]
     out_map["camera_name"] = cam_name
     out_map["com_port"] = com_port
+    cam_note = "sentry.yaml" if cam_src else "calibration.yaml"
     if args.exposure_ms is not None:
         out_map["exposure_ms"] = float(args.exposure_ms)
+        cam_note = "命令行覆盖"
     if args.gain is not None:
         out_map["gain"] = float(args.gain)
+        cam_note = "命令行覆盖"
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     lines = [
@@ -167,8 +182,27 @@ def main(argv=None):
 
     print("[配置] 板子: %d×%d 圆点，间距 %g mm" % (cols, rows, dist))
     print("[配置] 内参来源: %s" % K_src)
+    print("[配置] 相机参数: exposure_ms=%s gain=%s（来源: %s）"
+          % (out_map.get("exposure_ms", "-"), out_map.get("gain", "-"), cam_note))
     print("[配置] fx=%.3f fy=%.3f cx=%.3f cy=%.3f  畸变 %d 项"
           % (K[0], K[4], K[2], K[5], len(D)))
+    # 内参主点 vs 采集图实际分辨率：不匹配先警告（旧内参/旧相机/旧分辨率最常见坑）
+    try:
+        import glob
+        import cv2
+        jpgs = sorted(glob.glob(os.path.join(args.data_dir, "*.jpg")))
+        if jpgs:
+            img = cv2.imread(jpgs[0], cv2.IMREAD_GRAYSCALE)
+            if img is not None:
+                h, w = img.shape[:2]
+                dx, dy = K[2] - w / 2.0, K[5] - h / 2.0
+                print("[配置] 采集图分辨率 %dx%d，内参主点偏离中心 dx=%+.1f dy=%+.1f px"
+                      % (w, h, dx, dy))
+                if abs(dx) > 0.1 * w or abs(dy) > 0.1 * h:
+                    print("[警告] 内参主点与采集图分辨率严重不匹配：内参可能不是这台相机/"
+                          "当前分辨率标出来的 → 先用功能9重标内参")
+    except Exception:
+        pass
     if "image_width" in out_map and "image_height" in out_map:
         w, h = float(out_map["image_width"]), float(out_map["image_height"])
         dx, dy = K[2] - w / 2.0, K[5] - h / 2.0

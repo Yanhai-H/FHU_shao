@@ -127,9 +127,10 @@ def sanity_report(res):
 
 def render_block(res, src_desc):
     out = [
-        "# 由 apply_result.py 生成  %s" % time.strftime("%Y-%m-%d %H:%M:%S"),
+        "# 手眼标定结果（apply_result.py 生成  %s）" % time.strftime("%Y-%m-%d %H:%M:%S"),
         "# 来源: %s" % src_desc,
-        "# R_camera2gimbal: 相机系→云台系旋转（行主序 9 数）",
+        "# R_gimbal2imubody: 云台系→IMU 体旋转（输入假设，原样抄回）",
+        "# R_camera2gimbal: 相机系→云台系旋转（行主序 9 个数）",
         "# t_camera2gimbal: 相机光心在云台系下的平移（米）",
         "R_gimbal2imubody: %s" % fmt_list(res["R_gimbal2imubody"]),
         "R_camera2gimbal: %s" % fmt_list(res["R_camera2gimbal"]),

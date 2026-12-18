@@ -87,6 +87,10 @@ Foxglove 布局 `layout.json`（14 面板，`make_layout.py --check` 已校验�
 反向控制：Foxglove Publish 面板发 `/tuning`（或 `/cmd`），字段同 `control.json`，
 服务端写入 `_run/14_serial/control.json`，C++ 200ms 内热加载（曝光/增益/YOLO 阈值/EKF/图像限速等）。
 
+**下行 29B 发送节拍**：`control.json` 的 `tx_rate_hz`（1–500Hz，热调）——
+`start.sh` 默认写入 **60**，C++ 按固定周期重发最近一帧云台指令，没有新图像也照发，
+与相机帧率解耦；`0` = 跟随图像帧（旧行为）。仅对 29B 云台帧生效（`merged` 38B 模式不受影响）。
+
 ---
 
 ## 4. 实时查看器 `viewer.html`（不依赖 Foxglove）

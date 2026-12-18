@@ -7,9 +7,15 @@
 
 #include "tools/img_tools.hpp"
 #include "tools/logger.hpp"
+#include "tuning.hpp"
 
 namespace auto_aim
 {
+namespace
+{
+// 功能13.1：yaml 参数热覆盖（哨兵 <0 / NaN 表示沿用 yaml 读到的成员值）
+double eff(double ov, double base) { return ov > 0 ? ov : base; }
+}  // namespace
 Detector::Detector(const std::string & config_path, bool debug)
 : classifier_(config_path), debug_(debug)
 {
@@ -38,7 +44,7 @@ std::list<Armor> Detector::detect(const cv::Mat & bgr_img, int frame_count)
 
   // 进行二值化
   cv::Mat binary_img;
-  cv::threshold(gray_img, binary_img, threshold_, 255, cv::THRESH_BINARY);
+  cv::threshold(gray_img, binary_img, eff(tuning().yaml_threshold, threshold_), 255, cv::THRESH_BINARY);
   cv::imshow("binary_img", binary_img);
 
   // 获取轮廓点
@@ -161,7 +167,7 @@ bool Detector::detect(Armor & armor, const cv::Mat & bgr_img)
   cv::cvtColor(armor_roi, gray_img, cv::COLOR_BGR2GRAY);
   // 进行二值化
   cv::Mat binary_img;
-  cv::threshold(gray_img, binary_img, threshold_, 255, cv::THRESH_BINARY);
+  cv::threshold(gray_img, binary_img, eff(tuning().yaml_threshold, threshold_), 255, cv::THRESH_BINARY);
   // cv::imshow("binary_img", binary_img);
   // 获取轮廓点
   std::vector<std::vector<cv::Point>> contours;
@@ -232,24 +238,33 @@ bool Detector::detect(Armor & armor, const cv::Mat & bgr_img)
 
 bool Detector::check_geometry(const Lightbar & lightbar) const
 {
-  auto angle_ok = lightbar.angle_error < max_angle_error_;
-  auto ratio_ok = lightbar.ratio > min_lightbar_ratio_ && lightbar.ratio < max_lightbar_ratio_;
-  auto length_ok = lightbar.length > min_lightbar_length_;
+  const double max_ang = eff(tuning().max_angle_error, max_angle_error_ * 57.3) / 57.3;
+  const double min_ratio = eff(tuning().min_lightbar_ratio, min_lightbar_ratio_);
+  const double max_ratio = eff(tuning().max_lightbar_ratio, max_lightbar_ratio_);
+  const double min_len = eff(tuning().min_lightbar_length, min_lightbar_length_);
+  auto angle_ok = lightbar.angle_error < max_ang;
+  auto ratio_ok = lightbar.ratio > min_ratio && lightbar.ratio < max_ratio;
+  auto length_ok = lightbar.length > min_len;
   return angle_ok && ratio_ok && length_ok;
 }
 
 bool Detector::check_geometry(const Armor & armor) const
 {
-  auto ratio_ok = armor.ratio > min_armor_ratio_ && armor.ratio < max_armor_ratio_;
-  auto side_ratio_ok = armor.side_ratio < max_side_ratio_;
-  auto rectangular_error_ok = armor.rectangular_error < max_rectangular_error_;
+  const double min_ratio = eff(tuning().min_armor_ratio, min_armor_ratio_);
+  const double max_ratio = eff(tuning().max_armor_ratio, max_armor_ratio_);
+  const double max_side = eff(tuning().max_side_ratio, max_side_ratio_);
+  const double max_rect = eff(tuning().max_rectangular_error, max_rectangular_error_ * 57.3) / 57.3;
+  auto ratio_ok = armor.ratio > min_ratio && armor.ratio < max_ratio;
+  auto side_ratio_ok = armor.side_ratio < max_side;
+  auto rectangular_error_ok = armor.rectangular_error < max_rect;
   return ratio_ok && side_ratio_ok && rectangular_error_ok;
 }
 
 bool Detector::check_name(const Armor & armor) const
 {
   auto name_ok = armor.name != ArmorName::not_armor;
-  auto confidence_ok = armor.confidence > min_confidence_;
+  const double min_conf = tuning().yolo_conf > 0 ? tuning().yolo_conf : min_confidence_;
+  auto confidence_ok = armor.confidence > min_conf;
 
   // 保存不确定的图案，用于分类器的迭代
   if (name_ok && !confidence_ok) save(armor);

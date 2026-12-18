@@ -15,6 +15,8 @@
 ----
   s   保存当前画面 + 当前四元数（云台先停稳再按）
   q / Esc / 关窗口   退出
+  预览窗口底部滑块   实时调 Gain (dB) / Exposure (ms)（拖动立即写相机，
+                     保存的图用当时参数；--exposure-ms/--gain 只是初始值）
 
 串口协议（io/gimbal/gimbal.hpp，43 字节小端，帧头 'S','P'）
 -----------------------------------------------------------
@@ -192,6 +194,154 @@ def quat_to_ypr_deg(q):
     return yaw, pitch, roll
 
 
+def find_circles_robust(cv2, gray, cols, rows):
+    """先原图找圆点板，失败再用 CLAHE / 自适应阈值兜底（暗图、低对比度很常见）。"""
+    ok, centers = cv2.findCirclesGrid(gray, (cols, rows), None)
+    if ok and centers is not None:
+        return ok, centers
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    enhanced = clahe.apply(gray)
+    ok, centers = cv2.findCirclesGrid(enhanced, (cols, rows), None)
+    if ok and centers is not None:
+        return ok, centers
+    th = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                               cv2.THRESH_BINARY, 101, 5)
+    return cv2.findCirclesGrid(th, (cols, rows), None)
+
+
+def read_camera_params(src):
+    """从海康 SDK 读相机当前参数（曝光 ms / 增益 dB / 分辨率）；读不到的项为 None。"""
+    out = {"exposure_ms": None, "gain": None, "width": None, "height": None}
+    try:
+        m, cam = src.mvs, src.cam
+    except AttributeError:
+        return out
+    for key, node, scale in (("exposure_ms", "ExposureTime", 1.0 / 1000.0),
+                             ("gain", "Gain", 1.0)):
+        try:
+            st = m.MVCC_FLOATVALUE()
+            m.memset(m.byref(st), 0, m.sizeof(st))
+            if cam.MV_CC_GetFloatValue(node, st) == 0:
+                out[key] = float(st.fCurValue) * scale
+        except Exception:
+            pass
+    for key, node in (("width", "Width"), ("height", "Height")):
+        try:
+            st = m.MVCC_INTVALUE()
+            m.memset(m.byref(st), 0, m.sizeof(st))
+            if cam.MV_CC_GetIntValue(node, st) == 0:
+                out[key] = int(st.nCurValue)
+        except Exception:
+            pass
+    return out
+
+
+class CameraTrackbars:
+    """主预览窗口上的 Exposure / Gain 滑块：拖动立即写相机（采集时热调）。
+
+    * 范围取自相机节点（get_float_range → [min, max, cur]）；曝光单位 µs、
+      滑块显示 ms，用对数刻度（曝光跨度可达 15µs~1s，线性拖不动）。
+    * 相机不支持/范围读不到就不建对应滑块；创建失败只在调用处警告，采集照常。
+    """
+
+    N = 1000
+
+    def __init__(self, cv2, win, src, exposure_ms, gain):
+        self.cv2 = cv2
+        self.win = win
+        self.src = src
+        self.exposure_ms = exposure_ms
+        self.gain = gain
+        self.exp_rng = None
+        self.gain_rng = None
+        self.s_exp = -1
+        self.s_gain = -1
+        self.status = ""
+
+        q = getattr(src, "get_float_range", None)
+        if callable(q):
+            try:
+                self.exp_rng = q("ExposureTime")   # µs
+            except Exception:
+                self.exp_rng = None
+            try:
+                self.gain_rng = q("Gain")          # dB
+            except Exception:
+                self.gain_rng = None
+
+        if self.exp_rng:
+            lo, hi, cur = self.exp_rng
+            if self.exposure_ms is None:
+                self.exposure_ms = cur / 1000.0
+            us = max(lo, min(hi, self.exposure_ms * 1000.0))
+            self.exposure_ms = us / 1000.0
+            s = self._log(us, lo, hi)
+            cv2.createTrackbar("Exposure (ms)", win, s, self.N, lambda x: None)
+            self.s_exp = s
+        if self.gain_rng:
+            lo, hi, cur = self.gain_rng
+            if self.gain is None:
+                self.gain = cur
+            self.gain = max(lo, min(hi, float(self.gain)))
+            s = self._lin(self.gain, lo, hi)
+            cv2.createTrackbar("Gain (dB)", win, s, self.N, lambda x: None)
+            self.s_gain = s
+
+    def _lin(self, v, lo, hi):
+        if hi <= lo:
+            return 0
+        return max(0, min(self.N, int(round((v - lo) / (hi - lo) * self.N))))
+
+    def _unlin(self, s, lo, hi):
+        return lo + (hi - lo) * s / self.N
+
+    def _log(self, v, lo, hi):
+        lo = max(lo, 1e-6)
+        if hi <= lo or v <= 0:
+            return 0
+        return max(0, min(self.N, int(round(
+            math.log(max(v, lo) / lo) / math.log(hi / lo) * self.N))))
+
+    def _unlog(self, s, lo, hi):
+        lo = max(lo, 1e-6)
+        return lo * (hi / lo) ** (s / self.N)
+
+    def tick(self):
+        """轮询滑块变化 → 写相机；返回 (exposure_ms, gain, status)。"""
+        cv2 = self.cv2
+        if self.s_exp >= 0:
+            try:
+                s = cv2.getTrackbarPos("Exposure (ms)", self.win)
+            except cv2.error:
+                s = -1
+            if s >= 0 and s != self.s_exp:
+                lo, hi, _ = self.exp_rng
+                us = self._unlog(s, lo, hi)
+                ret = self.src.set_exposure_us(us)
+                if ret == 0:
+                    self.s_exp = s
+                    self.exposure_ms = us / 1000.0
+                    self.status = ""
+                else:
+                    self.status = "Exposure set failed ret=0x%x" % ret
+        if self.s_gain >= 0:
+            try:
+                s = cv2.getTrackbarPos("Gain (dB)", self.win)
+            except cv2.error:
+                s = -1
+            if s >= 0 and s != self.s_gain:
+                lo, hi, _ = self.gain_rng
+                db = self._unlin(s, lo, hi)
+                ret = self.src.set_gain(db)
+                if ret == 0:
+                    self.s_gain = s
+                    self.gain = db
+                    self.status = ""
+                else:
+                    self.status = "Gain set failed ret=0x%x" % ret
+        return self.exposure_ms, self.gain, self.status
+
+
 def make_frame(q, mode=1):
     """构造一帧 43 字节（自检用）。"""
     buf = bytearray(FRAME_LEN)
@@ -224,6 +374,58 @@ def self_test():
     y, pt, r = quat_to_ypr_deg(res[0])
     assert abs(y - 45.0) < 1e-3 and abs(pt) < 1e-3 and abs(r) < 1e-3, (y, pt, r)
     print("[自检] 串口帧解析/CRC/重同步/四元数反解 通过")
+
+    # 曝光/增益滑块：映射可逆 + tick 写相机
+    tb = CameraTrackbars.__new__(CameraTrackbars)
+    for v in (20.0, 500.0, 15000.0, 300000.0):
+        s = tb._log(v, 15.0, 1000000.0)
+        back = tb._unlog(s, 15.0, 1000000.0)
+        assert abs(math.log(back / v)) < 0.02, (v, s, back)
+    for v in (0.0, 12.5, 24.0):
+        s = tb._lin(v, 0.0, 24.0)
+        back = tb._unlin(s, 0.0, 24.0)
+        assert abs(back - v) < 0.05, (v, s, back)
+
+    class _FakeCv:
+        def __init__(self, pos):
+            self.pos = pos
+
+        def getTrackbarPos(self, name, win):
+            return self.pos[name]
+
+    class _FakeSrc:
+        def __init__(self):
+            self.calls = []
+
+        def set_exposure_us(self, us):
+            self.calls.append(("exp", us))
+            return 0
+
+        def set_gain(self, db):
+            self.calls.append(("gain", db))
+            return 0
+
+    fsrc = _FakeSrc()
+    tb2 = CameraTrackbars.__new__(CameraTrackbars)
+    tb2.cv2 = _FakeCv({"Exposure (ms)": 500, "Gain (dB)": 250})
+    tb2.win = "w"
+    tb2.src = fsrc
+    tb2.exp_rng = [15.0, 1000000.0, 15000.0]
+    tb2.gain_rng = [0.0, 24.0, 10.0]
+    tb2.s_exp = 0
+    tb2.s_gain = 0
+    tb2.exposure_ms = 0.015
+    tb2.gain = 0.0
+    tb2.status = ""
+    exp, g, st = tb2.tick()
+    assert len(fsrc.calls) == 2 and st == "", (fsrc.calls, st)
+    assert abs(exp - tb2._unlog(500, 15.0, 1000000.0) / 1000.0) < 1e-9, exp
+    assert abs(g - tb2._unlin(250, 0.0, 24.0)) < 1e-6, g
+    assert tb2.s_exp == 500 and tb2.s_gain == 250
+    # 滑块没动 → 不重复写相机
+    tb2.tick()
+    assert len(fsrc.calls) == 2, fsrc.calls
+    print("[自检] 曝光/增益滑块映射与写入 通过")
     return 0
 
 
@@ -237,9 +439,9 @@ def main(argv=None):
     ap.add_argument("--rows", type=int, default=None, help="圆点板行数（默认取配置）")
     ap.add_argument("--camera", type=int, default=0, help="海康相机索引（默认 0）")
     ap.add_argument("--exposure-ms", type=float, default=None,
-                    help="曝光 ms（默认取配置 exposure_ms；太暗就加大，如 10 或 15）")
+                    help="相机曝光初始值 ms（窗口里可拖 Exposure 滑块再实时改；默认不改）")
     ap.add_argument("--gain", type=float, default=None,
-                    help="增益 dB（默认取配置 gain；太暗可加到 16~24）")
+                    help="相机增益初始值 dB（窗口里可拖 Gain 滑块再实时改；默认不改）")
     ap.add_argument("--com-port", default=None, help="串口设备（默认取配置 com_port）")
     ap.add_argument("--baud", type=int, default=115200, help="串口波特率（默认 115200）")
     ap.add_argument("--preview-width", type=int, default=1280, help="预览图最大宽度（默认 1280）")
@@ -261,12 +463,10 @@ def main(argv=None):
     cols = int(args.cols if args.cols is not None else cfg.get("pattern_cols", 10))
     rows = int(args.rows if args.rows is not None else cfg.get("pattern_rows", 7))
     port = args.com_port or cfg.get("com_port") or "/dev/gimbal"
-    exposure_ms = float(args.exposure_ms if args.exposure_ms is not None
-                        else cfg.get("exposure_ms", 3.0))
-    gain = args.gain
-    if gain is None:
-        g = cfg.get("gain")
-        gain = float(g) if g is not None else None
+    cfg_exp = cfg.get("exposure_ms")
+    cfg_exp = float(cfg_exp) if cfg_exp is not None else None
+    cfg_gain = cfg.get("gain")
+    cfg_gain = float(cfg_gain) if cfg_gain is not None else None
 
     if not os.path.exists(port):
         print("[错误] 串口设备不存在: %s" % port)
@@ -300,20 +500,77 @@ def main(argv=None):
             reader.close()
             return 2
         try:
-            src = HikSource(index=args.camera, exposure_us=exposure_ms * 1000.0, gain=gain)
+            # 默认不改相机曝光/增益：读相机当前生效的参数（与 sentry 运行时一致）；
+            # 传了 --exposure-ms / --gain 才写入相机覆盖
+            src = HikSource(
+                index=args.camera,
+                exposure_us=(args.exposure_ms * 1000.0) if args.exposure_ms is not None else None,
+                gain=args.gain)
         except Exception as exc:
             print("[错误] 打开海康相机失败: %s" % exc)
             print("       先关掉 MVS 客户端；确认相机已插好（lsusb | grep 2bdf:）")
             reader.close()
             return 2
 
+        cam_params = read_camera_params(src)
+        exposure_ms = cam_params["exposure_ms"]
+        if exposure_ms is None:
+            exposure_ms = (args.exposure_ms if args.exposure_ms is not None
+                           else (cfg_exp if cfg_exp is not None else 3.0))
+        gain = cam_params["gain"]
+        if gain is None:
+            gain = args.gain if args.gain is not None else cfg_gain
+
         win = "handeye capture (s=save, q=quit)"
         cv2.namedWindow(win, cv2.WINDOW_NORMAL)
         print("[信息] 相机已开，输出目录: %s（从编号 %d 开始）" % (args.out, count), flush=True)
-        print("[信息] 曝光 %.1f ms  增益 %s dB（画面太暗可加 --exposure-ms 10 --gain 16）"
-              % (exposure_ms, ("%.1f" % gain) if gain is not None else "-"),
+        print("[信息] 当前相机参数（SDK 读回）: 曝光 %.2f ms  增益 %s dB  分辨率 %s×%s"
+              % (exposure_ms, ("%.2f" % gain) if gain is not None else "-",
+                 cam_params["width"] if cam_params["width"] else "-",
+                 cam_params["height"] if cam_params["height"] else "-"),
               flush=True)
+        print("[信息] 默认用相机当前值；画面太暗/太亮可在预览窗口拖 Exposure / Gain 滑块"
+              "（实时生效，保存按当时值），或用 --exposure-ms 15 --gain 16 设初始值",
+              flush=True)
+        # 内参主点 vs 相机分辨率：不匹配先警告（手眼标定会整体偏）
+        try:
+            K = cfg.get("camera_matrix")
+            if K and cam_params["width"] and cam_params["height"]:
+                w, h = int(cam_params["width"]), int(cam_params["height"])
+                cx, cy = float(K[2]), float(K[5])
+                dx, dy = cx - w / 2.0, cy - h / 2.0
+                if abs(dx) > 0.1 * w or abs(dy) > 0.1 * h:
+                    print("[警告] 内参主点 cx=%.1f cy=%.1f 与相机分辨率 %dx%d 中心偏差 "
+                          "(%+.0f, %+.0f) px：内参可能不是这台相机/当前分辨率的 → "
+                          "先用功能9重标内参，否则手眼标定结果会错" % (cx, cy, w, h, dx, dy),
+                          flush=True)
+                else:
+                    print("[信息] 内参主点与相机分辨率匹配: cx=%.1f cy=%.1f（%dx%d）"
+                          % (cx, cy, w, h), flush=True)
+        except (TypeError, ValueError, IndexError):
+            pass
         print("[操作] 云台转到不同姿态停稳后按 s 保存；按 q 退出", flush=True)
+        # 标定采集时热调曝光/增益：在主预览窗口挂两条滑块（拖动立即写相机）
+        trackbar = None
+        tb_status = ""
+        try:
+            trackbar = CameraTrackbars(cv2, win, src, exposure_ms, gain)
+            if trackbar.s_exp >= 0 or trackbar.s_gain >= 0:
+                parts = []
+                if trackbar.s_exp >= 0:
+                    parts.append("Exposure")
+                if trackbar.s_gain >= 0:
+                    parts.append("Gain")
+                print("[信息] 预览窗口底部滑块可实时调 %s（拖动立即写相机；"
+                      "保存的图用当时参数；--exposure-ms/--gain 只是初始值）"
+                      % " / ".join(parts), flush=True)
+            else:
+                print("[警告] 相机不返回曝光/增益范围（GetFloatValue 失败），未建滑块；"
+                      "仍可用 --exposure-ms/--gain 设初值", flush=True)
+        except Exception as exc:
+            print("[警告] 曝光/增益滑块创建失败: %s（采集继续；仍可用 --exposure-ms/--gain）"
+                  % exc, flush=True)
+            trackbar = None
 
         try:
             while True:
@@ -321,6 +578,13 @@ def main(argv=None):
                 if bgr is None:
                     time.sleep(0.02)
                     continue
+                if trackbar is not None:
+                    try:
+                        exposure_ms, gain, tb_status = trackbar.tick()
+                    except Exception as exc:
+                        print("[警告] 滑块应用失败，已停用滑块: %s" % exc, flush=True)
+                        trackbar = None
+                        tb_status = ""
                 h, w = bgr.shape[:2]
                 scale = min(1.0, float(args.preview_width) / float(w))
                 if scale < 1.0:
@@ -330,7 +594,7 @@ def main(argv=None):
                     prev = bgr.copy()
 
                 gray = cv2.cvtColor(prev, cv2.COLOR_BGR2GRAY)
-                found, centers = cv2.findCirclesGrid(gray, (cols, rows), None)
+                found, centers = find_circles_robust(cv2, gray, cols, rows)
                 if found and centers is not None and len(centers) == cols * rows:
                     cv2.drawChessboardCorners(prev, (cols, rows), centers, True)
 
@@ -345,11 +609,15 @@ def main(argv=None):
                 lines = [
                     "board %dx%d: %s" % (cols, rows, "FOUND" if found else "not found"),
                     status,
-                    "mean %.0f/255  exp %.1fms gain %s" % (
+                    "mean %.0f/255  exp %.2fms gain %s" % (
                         float(gray.mean()), exposure_ms,
-                        ("%.1f" % gain) if gain is not None else "-"),
+                        ("%.2f" % gain) if gain is not None else "-"),
                     "saved: %d   next: %d   [s]=save [q]=quit" % (saved, count),
                 ]
+                if trackbar is not None:
+                    lines.append("sliders: Exposure / Gain = live (drag to tune)")
+                if tb_status:
+                    lines.append(tb_status)
                 for i, text in enumerate(lines):
                     tc = color if i == 1 else ((0, 255, 255) if i == 2 else (255, 255, 255))
                     cv2.putText(prev, text, (12, 26 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX,
@@ -383,7 +651,7 @@ def main(argv=None):
                     # 顺手检查这张图能不能识别圆点板：识别不到就提示，避免白拍
                     try:
                         g_full = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-                        cb_ok, _cb_c = cv2.findCirclesGrid(g_full, (cols, rows), None)
+                        cb_ok, _cb_c = find_circles_robust(cv2, g_full, cols, rows)
                     except Exception:
                         cb_ok = False
                     # 姿态变化提示：云台没动就按 s 等于白拍（手眼标定要云台姿态有变化）
@@ -394,14 +662,16 @@ def main(argv=None):
                             print("[警告] 第 %d 张和上一张云台姿态只差 %.2f°（几乎没动）；"
                                   "转云台到新姿态停稳再按 s" % (count, d_deg), flush=True)
                     last_saved_q = q
+                    exp_txt = "exp %.2fms gain %s" % (
+                        exposure_ms, ("%.2f" % gain) if gain is not None else "-")
                     if cb_ok:
-                        print("[保存] %d  q=(%.4f, %.4f, %.4f, %.4f)  %.1fs 前  圆点板=识别到"
-                              % (count, q[0], q[1], q[2], q[3], age), flush=True)
+                        print("[保存] %d  q=(%.4f, %.4f, %.4f, %.4f)  %.1fs 前  圆点板=识别到  %s"
+                              % (count, q[0], q[1], q[2], q[3], age, exp_txt), flush=True)
                     else:
                         print("[警告] 第 %d 张没识别到圆点板（保存了但标定会判失败）；"
                               "请让板子完整入画/对焦/调亮后再按 s" % count, flush=True)
-                        print("[保存] %d  q=(%.4f, %.4f, %.4f, %.4f)  %.1fs 前  圆点板=未识别"
-                              % (count, q[0], q[1], q[2], q[3], age), flush=True)
+                        print("[保存] %d  q=(%.4f, %.4f, %.4f, %.4f)  %.1fs 前  圆点板=未识别  %s"
+                              % (count, q[0], q[1], q[2], q[3], age, exp_txt), flush=True)
                     count += 1
                     saved += 1
         finally:

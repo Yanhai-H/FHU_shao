@@ -1,0 +1,8 @@
+[pj] start_stream: {"config": {"url": "ws://127.0.0.1:8767"}, "dataset_id": 2, "job_id": 2, "note": "topics appear as the source advertises them: list_topics. job_kill with this j
+[pj] 已连接数据流：[stream] Foxglove Bridge (2)（dataset 2）← ws://127.0.0.1:8767
+[pj] 收到 /sentry/raw（122 个数值字段）
+[pj] 页签「云台与瞄准」: 7/7 条曲线
+[pj] 页签「目标与 EKF」: 12/12 条曲线
+[pj] 页签「通信与导航」: 0/11 条曲线，缺: rx_hz, fps, loop_ms, yolo_ms, tx_age_ms, nav_vx, nav_wz, nav_age_ms, bullet_speed, bullet_count, cmd_fire
+[pj] 页签「相机与 USB」: 0/11 条曲线，缺: cam_exposure_ms, cam_gain, cam_capture_fps, cam_bandwidth_mbs, cam_tp_limit, cam_fps_result, cam_fps_set, cam_usb_mbps, cam_link_mbps, cam_width, cam_height
+[pj] 完成。PlotJuggler 左侧 Datasets 里选 [stream] Foxglove Bridge，曲线在 /sentry/raw/<字段>；也可以自己在左边树里拖任意字段到图上

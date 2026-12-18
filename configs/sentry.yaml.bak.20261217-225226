@@ -1,0 +1,271 @@
+# =============================================================================
+# sentry.yaml —— 哨兵视觉主配置（sentry_noros / sentry / standard* 系列共用）
+#
+# 阅读须知
+#   1. 注释只是给人看的，yaml-cpp / PyYAML 全部忽略，改注释不影响程序。
+#   2. 本文件里的数值一个都没动，只加注释（原文件备份 sentry.yaml.bak.20261213）。
+#   3. 路径型参数（assets/*.xml、*.onnx）是相对路径，相对"当前工作目录"，
+#      所以必须在工程根目录 /home/feihu/sp_vision_25 下启动程序。
+#   4. 哨兵实际运行不要直接喂这份文件，用 New_Start/06_sentry_foxglove/gen_config.py
+#      生成 _run/sentry.run.yaml：它会补 com_port、把 device 的 GPU 改成 CPU。
+#      直接用这份跑会在构造 io::Gimbal 时因缺 com_port 抛异常退出。
+#   5. 本文件是 CRLF 换行写的，用 grep/awk 取值时注意行尾会带 \r。
+# =============================================================================
+
+# 敌方颜色。tracker.cpp:23 只判断是否等于 "red"，其余一律当 blue。
+#   "red"  = 我方蓝、敌方红
+#   "blue" = 我方红、敌方蓝  ← 现在生效的是这个
+# 配反的后果：非我方颜色的装甲板会被 tracker 全部滤掉，界面一直 0 目标，
+# 而检测器/分类器不会报任何错，很难看出来。
+# enemy_color: "red"
+enemy_color: "blue"
+
+#####-----神经网络参数-----#####
+# 后端实现选择，yolo.cpp:15 三选一：yolov5 / yolov8 / yolo11。
+# 决定下面三个 *_model_path 里到底读哪一个；写别的字符串会直接抛
+# runtime_error("Unknown yolo name: ...") 退出。
+#   yolov5  —— 5.x 版后处理（anchor + NMS），置信度可用 control.json 的 yolo_conf 覆盖
+#   yolov8  —— 8.x anchor-free
+#   yolo11  —— 11.x anchor-free
+yolo_name: yolov5
+
+# 装甲板数字分类器（装甲板 ID 1~5、前哨站、基地），ONNX 格式。
+# 传统法和 YOLO 两条路都靠它给 ArmorName；置信度门限见下面的 min_confidence。
+classify_model: assets/tiny_resnet.onnx
+
+# OpenVINO IR 模型，.xml 必须有同名 .bin 在同一目录，否则 read_model 失败。
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+
+# OpenVINO 推理设备：CPU / GPU / AUTO / MULTI:CPU,GPU。
+# 本机 OpenVINO 只装了 CPU 插件，写 GPU 会在 compile_model 时抛 ov::Exception
+# 直接崩（"Device with ... name GPU is not registered"）。gen_config.py 默认改 CPU。
+device: GPU
+
+# YOLO 置信度门限（YOLOV5::check_name，yolov5.cpp:200）。
+# 低于此值的检测框被扔掉；运行时可被 control.json 的 yolo_conf 覆盖（>0 才生效）。
+# 调高 → 误检少但远距离/小目标漏检；调低 → 反之。
+min_confidence: 0.8
+
+# 是否用传统灯条方法对 YOLO 结果做"二次精修"（yolov5.cpp:185）。
+#   注意：只有 yolo_name=yolov5 这个后端读这个键，yolov8/yolo11 根本不看它。
+#   true  = 对每个 YOLO 检测框再跑一遍传统角点定位，把 points 换成灯条精确角点，
+#           姿态解算更稳；代价是每帧多一次二值化+轮廓，CPU 上更慢。
+use_traditional: true
+
+#####-----ROI-----#####
+# 感兴趣区（原始图像素坐标）：从 (x,y) 起裁 width×height 一块，只在这块里推理。
+# 只在 use_roi=true 时生效；内部会把裁剪偏移加回，所以输出的角点坐标仍是全图坐标。
+# 好处：小图推理快、少误检；坏处：目标一出框就彻底丢，且中心位置随云台变化。
+roi:
+  x: 420
+  y: 50
+  width: 600
+  height: 600
+
+# 是否启用上面的 ROI。false = 3072×2048 全图推理。
+use_roi: false
+
+#####-----USB相机参数-----#####
+# 以下 image_* / fov_* / usb_* 都属于 io::USBCamera（V4L2）或 omniperception::Decider，
+# 当前 camera_name=hikrobot，走的是海康 SDK，这些键不参与取流。
+
+# 采集分辨率。3072×2048 是海康 MV-CU060-10UC 的满分辨率（Bayer8 ≈ 6.29 MB/帧）。
+# 麻烦点：这个值只影响 USBCamera 与 decider/理想视锥，海康取流用的是相机自身当前设置，
+#   两者不一致时（比如相机分辨率变了）解算用的内参就和图像对不上。
+ 
+image_width: 1280
+image_height: 720
+# image_width: 3072
+# image_height: 2048
+# 3072 / 2048
+
+# 物理视场角（度），decider 用来把像素坐标归一化成角度（decider.cpp:114）。
+# 这几个数必须和真实镜头/分辨率匹配，否则全向感知算出来的转角是错的。
+fov_h: 57.7 #87.7
+fov_v: 56.7
+# 云台转到新位置后的"有效视场"（度），decider 计算 delta_angle 用。
+new_fov_h: 27 #67
+new_fov_v: 40.9
+
+# 以下 usb_* 只在 io::USBCamera 生效（V4L2 属性），海康后端不读。
+usb_frame_rate: 120
+usb_exposure: 500 #1-80000______250    # 单位 100µs（V4L2 语义），不是毫秒
+usb_gamma: 160
+usb_gain: 10 #0-96
+
+#####-----工业相机参数-----#####
+# 相机后端（io::Camera 工厂，camera.cpp:18）：
+#   "hikrobot"  = 海康 MVS SDK，需要 /opt/MVS/lib/64 在库搜索路径里
+#   "mindvision"= 迈德威视 SDK，本工程默认构建没编（SP_ENABLE_MINDVISION=OFF），
+#                 写上会直接抛异常并提示原因（与大华同名 libMVSDK.so 冲突）
+camera_name: "hikrobot"
+
+# 曝光时间，毫秒。0.8 ms 属于短曝光：压拖影、让灯条不过曝，
+# 但环境暗时会整体发灰、二值化阈值 (threshold) 就得跟着降。
+# 运行时可被 control.json 的 {"camera":{"exposure_ms":x}} 热改（>0 生效）。
+exposure_ms: 0.8
+
+# 模拟增益（dB）。噪点随增益上升；16.9 是现场调出来的值。
+# 同样可被 control.json 的 {"camera":{"gain":x}} 热改。
+gain: 16.9
+
+# 海康相机的 USB VID:PID。只用于掉线后 libusb 按 vid/pid 找设备做 USB 复位
+# （hikrobot.cpp:392 set_vid_pid），不参与"选哪台相机"——选相机永远是枚举到的第 0 台。
+vid_pid: "2bdf:0001"
+
+#####-----传统方法参数-----#####
+# 以下都属于 auto_aim::Detector（detector.cpp），YOLO 后端的"二次精修"也用它。
+# 角度类参数在代码里都 /57.3 转成弧度，这里填的都是"度"。
+
+# 灰度二值化阈值（cv::threshold，>threshold 记 255）。灯条在灰图上应是接近白色的一竖条。
+# 环境变暗 / 曝光变短 → 调低；过曝糊成一片 → 调高。
+threshold: 150
+max_angle_error: 45 # degree      # 灯条长轴与竖直方向的夹角上限，超了当噪点
+min_lightbar_ratio: 1.5           # 灯条长宽比下限（细长条才算灯条）
+max_lightbar_ratio: 20            # 灯条长宽比上限（太长的是别的东西）
+min_lightbar_length: 8            # 灯条最短边长（像素），滤掉小噪点；远距离目标要留有余量
+min_armor_ratio: 1                # 装甲板宽高比下限（左右灯条间距 / 灯条长度）
+max_armor_ratio: 5                # 装甲板宽高比上限
+max_side_ratio: 1.5               # 左右两根灯条长度之比上限，防"一长一短"的假配对
+max_rectangular_error: 25 # degree  # 四点拟合出的矩形角度偏差上限，超了是歪的/透视太夸张
+# 装甲板数字分类器（tiny_resnet）的置信度门限，低于它按 not_armor 丢弃，
+# 同时把图案存到 patterns/ 目录供后续迭代训练。
+# 注意：本文件里 min_confidence 出现了两次（YAML 重复键），解析结果是后者覆盖前者，
+#   两个值都是 0.8 所以没有实际差异；改的时候两处一起改，别只改一处。
+min_confidence: 0.8
+
+#####-----cboard参数-----#####
+# 这几个键只有 io::CBoard（SocketCAN）会读。
+# 哨兵跑的是 sentry_noros，走串口 io::Gimbal + com_port，跟这段无关；
+# 只有 standard / sentry / mt_standard 这些 CAN 版程序才用。
+
+# 下位机上报姿态四元数的 CAN 帧 ID。必须和电控实际发的 ID 一致，
+# 不一致的表现是永远卡在 "Waiting for q..."，且不报任何错。
+quaternion_canid: 0x01
+# 弹速帧 ID（数据 int16，单位 0.01 m/s）。
+bullet_speed_canid: 0x110
+# 视觉下发帧 ID。
+send_canid: 0xff
+# SocketCAN 接口名。用前必须先配好：
+#   ip link set can0 up type can bitrate 1000000
+can_interface: "can0"
+
+#####-----tracker参数-----#####
+# 以下单位都是"帧"，不是秒（帧率变化时行为会变，59fps 和 15fps 等价帧数不同）。
+
+# 连续检测到多少帧才把目标状态从 lost 提升为 tracking（tracker.cpp:200）。
+# 调大 → 抗误检强，但起转晚；调小 → 起转快，容易跟错。
+min_detect_count: 5
+# 普通目标连续丢多少帧就判 lost（tracker.cpp:234）。25 帧 @59fps ≈ 0.42 s。
+max_temp_lost_count: 25
+# 前哨站单独给一个更长的容忍帧数：它转速低、易被遮挡，按普通目标调会频繁丢。
+outpost_max_temp_lost_count: 75
+
+#####-----aimer参数-----#####
+# 以下属于 auto_aim::Aimer（aimer.cpp），角度值同样按"度"填、代码里转弧度。
+
+# 固定 yaw 补偿，叠加在解算出的绝对角上。这是机械/安装误差的经验修正，
+# 正负方向取决于云台 yaw 的正方向；换镜头、换安装位都必须重调。
+yaw_offset: -0.8 # degree -2.5
+# 固定 pitch 补偿（度）。pitch 在代码里向上为负（aimer.cpp:127-128），
+# 所以负值 = 抬高瞄准点；弹道下坠补偿走 trajectory，不要拿这个当"抬枪"用。
+pitch_offset: -1  # degree 2
+
+# 小陀螺（高速旋转）时的选板角度门限（度）：
+#   coming_angle  = 装甲板"迎面而来"的角度范围，只有在范围内的板才可能被选中；
+#   leaving_angle = "正在离去"的角度门限，配合转速符号挑刚转过来的那块板。
+# 调大 → 候选板多、易来回切；调小 → 只在正对时才打。
+comming_angle: 60 # degree
+leaving_angle: 20 # degree
+
+# 左右发射机构各自的 yaw 补偿（度）。两个键同时存在才生效（aimer.cpp:26），
+# 生效时会打印 "[Aimer] successfully loading shootmode"。
+# 用途：双枪管/双出口的弹道横向偏不同，按下发的 shoot_mode 换补偿。
+# 哨兵单发射机构的话，这两个值和 yaw_offset 不一致会引入额外偏差。
+left_yaw_offset: -1
+right_yaw_offset: -0.6
+
+# 判定"高速旋转"的转速门限（rad/s，aimer.cpp:42）。超过它就用 high_speed_delay_time，
+# 否则用 low_speed_delay_time。
+decision_speed: 10 # rad/s
+# 预测时额外加的延时（秒），补偿"检测+跟踪+发弹+通信"的滞后。
+# 转速高 → 同样的滞后造成的角度偏差更大，所以要给更大的延时。
+# 这两个值直接决定打提前量，调错的表现是"总是打在装甲板后面"。
+high_speed_delay_time: 0.026 # s
+low_speed_delay_time: 0.010 # s
+
+#####-----shooter参数-----#####
+# 发射决策门限（shooter.cpp）。判据是"云台实际角 与 上一帧下发角"的差：
+
+# 近距离（距离 < judge_distance）射击容差（度）
+first_tolerance: 5 # 近距离射击容差，degree
+# 远距离容差（度）。远了角度误差换算成命中偏差更大，所以要更严。
+second_tolerance: 2 # 远距离射击容差，degree
+# 近/远距离分界（米）。
+judge_distance: 3 #距离判断阈值
+# 是否允许视觉直接给出开火指令。false = 只瞄不打（调试时用）。
+# 注意电控侧还有自己的门控，这里 true 不等于一定会发射。
+auto_fire: true # 是否由自瞄控制射击
+
+#####-----decider参数-----#####
+# 只有 omniperception::Decider（uav 全向感知程序）读这个键（decider.cpp:24）。
+# sentry_noros 完全不读：哨兵的自瞄/待机模式来自电控上报，不是配置文件。
+# 0/1/2 三种全向感知策略（决定用哪个相机看、云台怎么扫）。
+mode: 1
+
+#####-----工业相机标定参数-----#####
+# 以下四组都是 Solver 解算用的（solver.cpp:29-43），矩阵一律"行主序"平铺。
+# 改完不用重新编译（运行时读文件），但必须重跑程序才生效。
+
+# IMU 系 → 云台系的旋转（9 个数）。单位阵表示 IMU 就装在云台坐标系上、
+# 两者同轴。这个矩阵参与 R_gimbal2world 的合成（solver.cpp:51），
+# 装歪了会让整个世界系姿态系统性倾斜。
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+# 内参矩阵，行主序 3×3 = [fx, 0, cx, 0, fy, cy, 0, 0, 1]。
+# 重投影误差: 0.1833px（这组内参本身的标定质量很好）
+# ★ 重要不一致：cx=717.26 / cy=582.69 是按小分辨率（约 1280×1024）标出来的，
+#   但现在 image_width/height 是 3072×2048，对应的图像中心应为 (1536, 1024)，
+#   主点差了约 819 / 441 像素。solver.cpp 里没有任何按分辨率缩放的动作，
+#   结果是居中的目标会被解算成"偏右约 18.7°、偏下约 10.3°"，
+#   这就是"识别不在中心"的根因。正确做法二选一：
+#     a) 用 3072×2048 重新标定，换掉 fx/fy/cx/cy；
+#     b) 按比例缩放：fx,fy,cx,cy 各乘 (3072/实际标定宽度)，再重算畸变系数。
+#   靠改下面的 t_camera2gimbal 去"掰正"只能治标，且偏差随距离变化。
+camera_matrix: [2414.9359264386621, 0, 717.26243105567414, 0, 2418.0489262208148, 582.68540529942845, 0, 0, 1]
+# 畸变系数，顺序 [k1, k2, p1, p2, k3]（OpenCV 的五参数模型）。
+#   k1=-0.021（轻微桶形）k2=0.150 k3=0（关闭高阶项）
+#   p1=-0.000652 p2=-0.001686（切向畸变，很小）
+# 短焦镜头边缘畸变大，k3 置 0 只影响画面最外圈，中间区域无所谓。
+distort_coeffs: [-0.0209453389287673, 0.15028138841073832, -0.0006517722113234505, -0.0016861906197686788, 0]
+
+# 相机系 → 云台系的旋转，行主序 9 个数。含义是"相机光轴怎么摆"：
+# 现在的值 ≈ 绕 z 转了约 90°（相机朝侧面装），相机 x 轴大致对齐云台 y 轴。
+# 相机同理想情况的偏角: yaw-1.11 pitch0.01 roll-0.06 degree
+# 标定板到世界坐标系原点的水平距离: 1.20 m
+# 标定板同竖直摆放时的偏角: yaw123.89 pitch14.05 roll-0.86 degree
+R_camera2gimbal: [0.01928451708725664, 0.00012696140743255463, 0.99981402834802846, -0.99981344688553653, -0.0010834913551969569, 0.019284643459122196, 0.0010857382619952124, -0.99999940496346484, 0.00010604311483339372]
+
+# 相机光心在云台系下的平移（米）。solver.cpp:67 是 xyz_gimbal = R * tvec + t，
+# 即这个平移直接把"相机看到的点"搬进云台坐标系，错了会让所有距离/角度整体偏。
+# 原标定值（手眼标定输出，可信）：
+# t_camera2gimbal: [0.13089617453251859, 0.0038468007459533785, 0.0941399452220s10288]
+# ★ 当前生效值是手改过的，相对标定值 x +0.137、y +0.170、z +0.076 米：
+#   这相当于人为往斜前方加了十几厘米平移，只在某个特定距离上能把目标"推回中心"，
+#   远近会各偏一边（角度偏差 ∝ 平移量 / 距离），并同时污染测距。
+#   建议：改回上面那组标定值，去修 camera_matrix 的主点（见上文）。
+# t_camera2gimbal: [0.26789617453251859, -0.0173846800745953378, 0.0070139945222010288]
+t_camera2gimbal: [0.11289617453251859, 0.0000139945222010288, -0.0273846800745953378]
+
+# =============================================================================
+# 这份文件里"没有"但程序会去读的键（缺了就用默认值，或者按下面说明报错）：
+#   com_port      —— sentry_noros 读，缺省回落到 "/dev/gimbal"；但 io::Gimbal 构造函数
+#                    是 tools::read 强读的（gimbal.cpp:46），真的没有这个键会抛异常。
+#                    gen_config.py 会自动补，所以别直接拿这份文件跑哨兵。
+#   gamma         —— 仅 camera_name=mindvision 时读
+# 另外，运行期可热改的参数（不用改这里、不用重启）走 control.json：
+#   yolo_conf / min_detect_count / max_temp_lost / delay_time /
+#   yaw_offset_deg / pitch_offset_deg / shoot_gate_deg / camera.exposure_ms / camera.gain ...
+# =============================================================================

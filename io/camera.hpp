@@ -33,6 +33,8 @@ struct CameraStats
   unsigned int pixel_format = 0;
   double capture_fps = 0;       // 采集线程实测帧率
   double bandwidth_mbps = 0;    // capture_fps * payload_bytes / 1e6（MB/s）
+  double exposure_ms = 0;       // ExposureTime 当前值（ms，功能13 调参回显用）
+  double gain_db = 0;           // Gain 当前值（dB，功能13 调参回显用）
 };
 
 class CameraBase

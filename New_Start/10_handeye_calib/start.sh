@@ -54,11 +54,11 @@ usage() {
   --rows N             圆点板行数（默认 7）
   --center-distance-mm X  圆点间距 mm（默认 40）
   --com-port DEV       串口云台设备（默认 sentry.yaml 的 com_port，否则 /dev/gimbal）
-  --exposure-ms MS     海康曝光 ms（覆盖 configs/calibration.yaml；太暗可加到 10~15）
-  --gain DB            海康增益 dB（覆盖 configs/calibration.yaml；太暗加到 16~24）
+  --exposure-ms MS     相机曝光初始值 ms（采集窗口里拖 Exposure 滑块可再实时调）
+  --gain DB            相机增益初始值 dB（采集窗口里拖 Gain 滑块可再实时调）
   --method METHOD      handeye(默认) | robotworld
                          robotworld 用 calibrate_robotworld_handeye（交叉验证）
-  --manual             标定时不自动按回车（每张图自己按任意键）
+  --manual             标定时逐张弹窗显示识别结果（默认批量无窗口自动跑）
   --apply              标定完直接写入 --sentry（先备份 .bak.<时间戳>）
   --no-verify          跳过标定后的板子位姿离散度校验
   --check              只做环境/前置自检
@@ -202,8 +202,11 @@ do_capture() {
       dim "  例：bash New_Start/09_ros2_chessboard_calib/stop.sh；或停掉 sentry_noros"
     fi
     info "2) 采集（海康相机 + 串口云台 $port）→ $DATA_DIR"
-    dim "  云台转到不同姿态、停稳后按 s 保存；按 q 退出"
-    "$PY" -u "$HERE/capture_serial.py" --config "$CFG" --out "$DATA_DIR" \
+    dim "  默认读相机当前曝光/增益；云台转到不同姿态、停稳后按 s 保存；按 q 退出"
+    local cap_args=(--config "$CFG" --out "$DATA_DIR")
+    [ -n "$EXPOSURE_MS" ] && cap_args+=(--exposure-ms "$EXPOSURE_MS")
+    [ -n "$GAIN" ] && cap_args+=(--gain "$GAIN")
+    "$PY" -u "$HERE/capture_serial.py" "${cap_args[@]}" \
       || die "capture_serial.py 退出码非 0"
   else
     die "未知 --source: $SOURCE（可选 auto | serial | can）"
@@ -233,15 +236,15 @@ do_calib() {
     bin="$PROJECT_ROOT/build/calibrate_robotworld_handeye"
   fi
   [ -x "$bin" ] || die "缺少可执行文件 $bin"
-  if [ -z "${DISPLAY:-}" ]; then
-    warn "DISPLAY 为空：标定程序要弹 OpenCV 窗口（每张图 waitKey(0)），没有图形界面会失败"
+  if (( MANUAL )) && [ -z "${DISPLAY:-}" ]; then
+    warn "DISPLAY 为空：--manual 要弹窗逐张显示，没有图形界面会失败（去掉 --manual 可无窗口批量标定）"
   fi
 
   mkdir -p "$RUN_DIR"
   : > "$STDOUT_LOG"
   : > "$STDERR_LOG"
 
-  local adv=""
+  local adv="" show_args=()
   cleanup_adv() {
     if [ -n "${adv:-}" ] && kill -0 "$adv" 2>/dev/null; then
       kill "$adv" 2>/dev/null || true
@@ -249,16 +252,17 @@ do_calib() {
     fi
   }
   trap cleanup_adv EXIT
-  if (( ! MANUAL )); then
-    "$PY" -u "$HERE/auto_advance.py" --title "Press any to continue" >/dev/null 2>&1 &
-    adv=$!
-    dim "自动推进已开启（每张图自动回车；想逐张看识别结果加 --manual）"
+  if (( MANUAL )); then
+    dim "逐张弹窗显示识别结果，每张按任意键继续"
+  else
+    show_args+=(--no-show)
+    dim "批量模式：不弹窗（想逐张看识别结果加 --manual）"
   fi
 
   hr
-  info "3) 手眼标定（$METHOD）: $bin $DATA_DIR -c=$CFG"
+  info "3) 手眼标定（$METHOD）: $bin $DATA_DIR -c=$CFG ${show_args[*]:-}"
   local rc=0
-  "$bin" "$DATA_DIR" -c="$CFG" >"$STDOUT_LOG" 2>"$STDERR_LOG" || rc=$?
+  "$bin" "$DATA_DIR" -c="$CFG" ${show_args[@]+"${show_args[@]}"} >"$STDOUT_LOG" 2>"$STDERR_LOG" || rc=$?
   cleanup_adv
   adv=""
   trap - EXIT

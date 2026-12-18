@@ -333,6 +333,34 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
 fi
 
 # =============================================================================
+sec "5c. 下行发送节拍（tx_rate_hz）"
+# 下行 29B 云台帧默认按 60 Hz 固定节拍发，与相机帧率解耦（没新图像也重发最近指令）。
+# 之前是每图像帧一包，被相机 fps 钳在 ~59Hz；control.json 里 tx_rate_hz=0 可恢复跟图像帧。
+# 只补默认键，不覆盖已有值（Foxglove /tuning 或手动改过的保留）。
+/usr/bin/python3 - "$RUN/control.json" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+d = {}
+try:
+    with open(p, "r", encoding="utf-8") as f:
+        d = json.load(f)
+    if not isinstance(d, dict):
+        d = {}
+except (OSError, ValueError):
+    pass
+if "tx_rate_hz" not in d:
+    d["tx_rate_hz"] = 60
+    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, p)
+    print("  写入默认 tx_rate_hz=60（与相机帧率无关；改 control.json 热调，0=跟图像帧）")
+else:
+    print("  沿用已有 tx_rate_hz=%s（0=跟图像帧）" % d.get("tx_rate_hz"))
+PY
+
+# =============================================================================
 sec "6. 启动可视化服务"
 if [ "$USE_FOXGLOVE" -eq 1 ]; then
   /usr/bin/python3 "$VIZ" --ws-port "$WS_PORT" --plot-port "$PLOT_PORT" \

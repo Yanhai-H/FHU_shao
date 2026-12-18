@@ -5,7 +5,13 @@
 [v14] 就绪：Foxglove 打开 ws://127.0.0.1:8765
 [v14] 通信: 上行 43 B 'S','P' (GimbalToVision) / 下行 29 B 'S','P' (VisionToGimbal)；无雷达、无导航帧
 [v14] 控制文件: /home/feihu/sp_vision_25/_run/14_serial/control.json（Publish 面板发 /tuning 即可热调参）
-[v14] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
 [v14] UDP 9875 已绑定（ann）
-[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0
-[v14] 统计: plot=0 img=0/0 客户端=0 通道=36 图像订阅=0
+[v14] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
+[v14] + 客户端 127.0.0.1:40526（共 1）
+[v14]   127.0.0.1 订阅 14 路（新增 14）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw
+[v14]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
+[v14]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
+[v14] + 客户端 127.0.0.1:40538（共 2）
+[v14]   127.0.0.1 订阅 14 路（新增 14）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw
+[v14]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
+[v14]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）

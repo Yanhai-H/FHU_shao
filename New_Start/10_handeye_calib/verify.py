@@ -48,6 +48,21 @@ def rot_angle_deg(R):
     return math.degrees(math.acos(c))
 
 
+def find_circles_robust(cv2, gray, cols, rows):
+    """先原图找圆点板，失败再用 CLAHE / 自适应阈值兜底（暗图、低对比度很常见）。"""
+    ok, centers = cv2.findCirclesGrid(gray, (cols, rows), None)
+    if ok and centers is not None:
+        return ok, centers
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    enhanced = clahe.apply(gray)
+    ok, centers = cv2.findCirclesGrid(enhanced, (cols, rows), None)
+    if ok and centers is not None:
+        return ok, centers
+    th = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                               cv2.THRESH_BINARY, 101, 5)
+    return cv2.findCirclesGrid(th, (cols, rows), None)
+
+
 def read_q_txt(path):
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         parts = fh.read().split()
@@ -98,6 +113,7 @@ def main(argv=None):
     total = 0
     miss_detect = 0
     miss_q = 0
+    img_size = None
     i = 1
     while True:
         img_path = os.path.join(args.data_dir, "%d.jpg" % i)
@@ -111,6 +127,8 @@ def main(argv=None):
             miss_detect += 1
             i += 1
             continue
+        if img_size is None:
+            img_size = (img.shape[1], img.shape[0])
         if q is None:
             miss_q += 1
             i += 1
@@ -120,13 +138,18 @@ def main(argv=None):
             miss_q += 1
             i += 1
             continue
-        ok, centers = cv2.findCirclesGrid(img, (cols, rows), None)
+        ok, centers = find_circles_robust(cv2, img, cols, rows)
         if not ok or centers is None or len(centers) != cols * rows:
             miss_detect += 1
             i += 1
             continue
         try:
             ok_pnp, rvec, tvec = cv2.solvePnP(obj, centers, K, D, flags=cv2.SOLVEPNP_IPPE)
+            if ok_pnp:
+                try:
+                    rvec, tvec = cv2.solvePnPRefineLM(obj, centers, K, D, rvec, tvec)
+                except Exception:
+                    pass
         except Exception:
             ok_pnp = False
         if not ok_pnp:
@@ -150,6 +173,15 @@ def main(argv=None):
 
     print("[校验] 扫描 %d 组，成功 %d 组（未识别 %d，四元数缺失 %d）"
           % (total, len(rs), miss_detect, miss_q))
+    # 内参主点 vs 实际图像分辨率：不匹配时 solvePnP 的板位姿会整体歪掉
+    if img_size is not None:
+        w, h = img_size
+        dx, dy = float(K[0, 2]) - w / 2.0, float(K[1, 2]) - h / 2.0
+        print("[校验] 图像分辨率 %dx%d，内参主点 (%.1f, %.1f)，偏离中心 (%+.1f, %+.1f) px"
+              % (w, h, K[0, 2], K[1, 2], dx, dy))
+        if abs(dx) > 0.1 * w or abs(dy) > 0.1 * h:
+            print("[警告] 内参主点与当前图像分辨率严重不匹配：内参可能不是这台相机/当前分辨率"
+                  "标出来的 → 先用功能9重标内参，再重跑手眼标定")
     if len(rs) < 3:
         print("[判定] 差：有效帧不足 3 组，无法校验/标定")
         return 1
@@ -159,6 +191,9 @@ def main(argv=None):
         worst = max(reproj, key=lambda r: r[1])
         print("[校验] 单帧重投影误差: 平均 %.3f px，最大 %.3f px（帧 %d）"
               % (mean_r, worst[1], worst[2]))
+        if mean_r > 3.0:
+            print("[警告] 单帧重投影误差偏大（>3 px）：多半是内参/分辨率不匹配或板子参数不对，"
+                  "标定结果会不可信")
 
     # 云台姿态变化范围：手眼标定需要云台转到不同姿态，只动一点点解不出来
     if len(qs) >= 2:
@@ -193,6 +228,11 @@ def main(argv=None):
           % (rot_rms, rot_max[0], rot_max[1]))
     print("       板中心均值 (云台世界系): [%.1f, %.1f, %.1f] mm"
           % (t_mean[0], t_mean[1], t_mean[2]))
+    # 列出最差的几帧，方便删掉/重拍
+    worst_pos = sorted(pos_errs, key=lambda x: -x[0])[:3]
+    worst_rot = sorted(rot_errs, key=lambda x: -x[0])[:3]
+    print("       位置最差帧: " + "，".join("帧 %d(%.1fmm)" % (idx, e) for e, idx in worst_pos))
+    print("       姿态最差帧: " + "，".join("帧 %d(%.2f°)" % (idx, e) for e, idx in worst_rot))
 
     if pos_rms < 5.0 and rot_rms < 1.0:
         print("[判定] 好：结果自洽（位置 < 5 mm 且姿态 < 1°）")

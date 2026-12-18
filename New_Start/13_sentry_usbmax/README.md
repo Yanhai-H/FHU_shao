@@ -63,9 +63,62 @@ bash New_Start/13_sentry_usbmax/start.sh --no-lidar # 只跑视觉（等价功�
 
 ---
 
-## 2. 相机传输调参 UI（两种方式，都是热生效）
+## 2. 实时调参 UI（都是热生效）
 
-### 2.1 `viewer.html` 面板（推荐，拖滑块即调）
+### 2.0 全参数调参页面 `tune.html`（推荐）
+
+启动 `start.sh` 后终端会打印：
+
+```
+file:///home/feihu/sp_vision_25/New_Start/13_sentry_usbmax/tune.html?ws=ws://127.0.0.1:8765
+```
+
+（端口以终端实际打印为准，8765 被占用会自动顺延。）
+
+- 覆盖 `control.json` 全部 **33 项**：算法（`yolo_conf / ekf_accel_var / ekf_angular_var /
+  ekf_meas_scale / min_detect_count / max_temp_lost / delay_time / yaw_offset_deg /
+  pitch_offset_deg / shoot_gate_deg`）、运行（`mode_override / fire_enable /
+  bullet_speed_sim / sim_yaw_deg / sim_pitch_deg / sim_sweep / img_fps / jpeg_quality /
+  img_max_side / publish_images`）、导航与帧（`nav_enable / nav_max_vx / nav_max_wz /
+  nav_timeout_ms / nav_rate_hz / frame_mode / ros2_enable`）、相机（`camera.exposure_ms /
+  gain / throughput_mbs / max_fps / roi_w / roi_h`）。
+- 每项都标出**原键名**（`ekf_accel_var`、`camera.exposure_ms` 等），hint 里给**推荐值**；
+  页面顶部卡片显示**当前使用的配置**：运行 yaml（`_run/13_usbmax/sentry.run.yaml`）、
+  源 yaml（`configs/sentry.yaml`，含生成时间）、`control.json` 路径（来自 `/tuning/state` 的
+  `config` 字段）。
+- **不显示 -1 哨兵**：界面/输入框/下方 JSON 显示的都是**当前生效值**，并在字段下注明来源：
+  `调参覆盖`（control.json 已写）/ `yaml 默认`（取 yaml 键，如 `min_confidence`、`exposure_ms`、
+  `gain`）/ `相机当前`（`/sentry/raw` 的 `cam_exposure_ms`、`cam_gain`、`cam_fps_set` 等实时回显）/
+  `代码默认` / `跟随电控`（mode_override）。
+  偏角字段会直接算总偏角（yaml `yaw_offset` + 本值）；`delay_time` 会提示 yaml 高速/低速两个默认值；
+  `frame_mode` 会显示当前实际下发帧格式。
+- **数值不夹紧**：输入框可填任意有限数值（int 项取整），滑块只做可视化参考；
+  服务端 `tune_schema.sanitize(clamp=False)` 只校验类型（bool 必须 true/false、enum 必须合法、
+  数值必须有限），防止 C++ `j.value()` 类型不符抛 `type_error` 崩进程。
+- **可以改曝光**：`camera.exposure_ms` / `camera.gain` 显示相机当前实测值，改动即下发 SDK
+  （海康 `ExposureTime` / `Gain`；改后 `/sentry/raw` 的 `cam_exposure_ms` / `cam_gain` 会回显新值）。
+- **导出 YAML**：工具栏「导出 YAML」下载 `tune13_YYYYMMDD_HHMMSS.yaml`，内容：
+  - `control:` 33 项当前生效值（行尾注释写原键名与来源；`mode_override` 跟随电控时省略不写 -1）；
+  - `yaml:` 当前运行配置里的相关原始键（`min_confidence`、`yaw_offset`、`exposure_ms` 等只读参考）；
+  - 文件头写运行 yaml / 源 yaml / 生成时间 / `control.json` 路径。
+- 顶部实时状态来自 `/sentry/raw`（模式/锁定/瞄准/云台/串口/相机/导航/ROS2），
+  13 额外显示 USB 链路（协商速率/代数/链路 Mbps/吞吐上限）、相机帧率与**曝光/增益/像素格式**。
+- 预设：EKF 更稳/更灵敏、偏角归零、开关火、**相机满速 / 限 30fps / ROI 1920×1080 / ROI 全幅 / 曝光 0.8ms**。
+- 注意：`shoot_gate_deg` 当前 C++ 无消费点（hint 会显示 yaml 实际 `first/second_tolerance`）；
+  `frame_mode` 仅启动时决定帧格式；`camera.exposure_ms / gain` 设过 `>0` 后无法通过 JSON 回到「不改」。
+
+页面发的是 Foxglove WS 协议的 publish：
+
+```json
+{"op":"publish","topic":"/tuning","data":{"ekf_accel_var":200,"camera":{"max_fps":30}}}
+```
+
+`tune13_bridge.py`（`start.sh` 用 `VIZ=` 启动它）在 13 原 `foxglove_sentry.py` 上补了
+4 处：写前重读磁盘（防覆盖外部修改）、`tune_schema` 校验（不夹紧）、`/tuning/state` 4Hz 广播
+（含 `control` + `config` + `yaml` 键值）、运行 yaml 变更自动重读；
+13 原有的 `/camera/tune`、`/nav/goal`、`/tuning` 都保留。
+
+### 2.1 相机传输 `viewer.html` 面板（拖滑块即调）
 
 ```bash
 # 启动 start.sh 后（终端会打印实际端口），浏览器打开：
@@ -156,7 +209,9 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13_usbmax/control.json
 
 | 文件 | 作用 |
 |---|---|
-| `start.sh` | 一键启动（13 目录 / `_run/13_usbmax`，USB 链路检测 + 生成配置/布局 + 启桥接 + 跑哨兵） |
+| `start.sh` | 一键启动（13 目录 / `_run/13_usbmax`，USB 链路检测 + 生成配置/布局 + 启桥接 + 跑哨兵）；给 `sentry_noros` 传 `--control=_run/13_usbmax/control.json`（与桥接写的是同一份） |
+| `tune.html` | **全参数实时调参页面**（33 项，增量 publish `/tuning`，实时状态 + `/tuning/state` 回显 + 预设） |
+| `tune13_bridge.py` | 调参服务薄封装：复用 `foxglove_sentry.py`，补「写前重读磁盘 + `tune_schema` 校验/clamp + `/tuning/state` 4Hz 广播」 |
 | `gen_config.py` | 生成运行配置，默认写入 `usb_throughput_limit_mbs=0 / usb_max_fps=0 / usb_pixel_format=BayerRG8 / usb_roi_width=0 / usb_roi_height=0` |
 | `foxglove_sentry.py` | 功能7 桥接副本 + `/cam/stats`、`/cam/*` 标量通道、`/camera/tune` 调参 publish |
 | `viewer.html` | 功能7 查看器副本 + 「相机传输 / USB 链路」调参面板 |
@@ -168,4 +223,4 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13_usbmax/control.json
 共享 C++ 改动（同时惠及功能7，向后兼容）：
 `io/camera.hpp/.cpp`（`CameraStats` + 可选 yaml 键 + 转发方法）、
 `io/hikrobot/hikrobot.hpp/.cpp`（USB sysfs 检测、吞吐/帧率热调、实测 fps/带宽、日志）、
-`src/sentry_noros.cpp`（`camera.throughput_mbs/max_fps` 热加载、`cam_*` JSON 字段）。
+`src/sentry_noros.cpp`（`camera.throughput_mbs/max_fps` 热加载、`cam_*` JSON 字段，含 `cam_exposure_ms` / `cam_gain` 曝光增益回显）。

@@ -394,6 +394,12 @@ struct Control
   int img_max_side = 800;
   bool publish_images = true;
 
+  // 串口下行（29 B 云台帧）发送节拍：
+  //   0  = 跟随主循环每帧一包（功能5/6/7/13 原行为，逐字节不动）
+  //   >0 = 固定 Hz 独立节拍：没有新图像也按此频率重发最近一帧指令，
+  //        与相机帧率彻底解耦（上限 500Hz，远高于 115200 带宽上限 ~397Hz）
+  double tx_rate_hz = 0.0;
+
   // 导航（独立的 13 B 'S','N' 帧，与 29 B 云台帧互不影响）
   bool nav_enable = true;      // false = 只收指令不下发（用来对比"发了/没发"）
   double nav_max_vx = 1.2;     // 前进速度限幅 m/s
@@ -407,6 +413,9 @@ struct Control
   //   "merged" 强制合并（38 B 'S','X'），即使没有导航数据也合并，导航字段填 0 停车
   //   "legacy" 强制分开发（29 B 'S','P' + 13 B 'S','N'），电控还没改时的回退开关
   std::string frame_mode = "auto";
+
+  // 功能13.1：control.json 的 "yaml" 段覆盖项数量（只用于日志）
+  int yaml_override_count = 0;
 };
 
 double pick(const json & j, const char * k, double fallback)
@@ -456,6 +465,8 @@ bool apply_control(const std::string & text, Control & c, bool log_it)
   c.jpeg_quality = int(std::clamp(pick(j, "jpeg_quality", double(c.jpeg_quality)), 20.0, 95.0));
   c.img_max_side = int(std::clamp(pick(j, "img_max_side", double(c.img_max_side)), 320.0, 1920.0));
   c.publish_images = j.value("publish_images", c.publish_images);
+  c.tx_rate_hz = std::clamp(pick(j, "tx_rate_hz", c.tx_rate_hz),
+                            0.0, 500.0);  // 0=跟图像帧；>0=独立固定 Hz（与相机无关）
 
   // 导航帧参数：热改 control.json 就能限速/关掉，不需要重启
   c.nav_enable = j.value("nav_enable", c.nav_enable);
@@ -490,14 +501,72 @@ bool apply_control(const std::string & text, Control & c, bool log_it)
   tn.pitch_offset_deg = c.pitch_offset_deg;
   tn.shoot_gate_deg = c.shoot_gate_deg;
   tn.revision++;
+  // ---- 功能13.1：yaml 参数热覆盖（control.json 的 "yaml" 段）----
+  // 语义：每次解析先清空覆盖，再按 "yaml" 对象里出现的键覆盖；
+  //       从 control.json 删掉某键 = 恢复启动时从 yaml 读到的值。
+  //       类型不符/未知键一律忽略（不让 nlohmann 抛 type_error 崩进程）。
+  tn.reset_yaml_overrides();
+  if (j.contains("yaml") && j["yaml"].is_object()) {
+    const auto & y = j["yaml"];
+    auto yd = [&](const char * k, double & dst) {
+      if (y.contains(k) && y[k].is_number()) dst = y[k].get<double>();
+    };
+    auto yi = [&](const char * k, int & dst) {
+      if (y.contains(k) && y[k].is_number()) dst = int(std::llround(y[k].get<double>()));
+    };
+    auto yb = [&](const char * k, int & dst) {
+      if (y.contains(k) && y[k].is_boolean()) dst = y[k].get<bool>() ? 1 : 0;
+    };
+    yd("threshold", tn.yaml_threshold);
+    yb("use_traditional", tn.use_traditional);
+    yb("use_roi", tn.use_roi);
+    if (y.contains("roi") && y["roi"].is_object()) {
+      const auto & r = y["roi"];
+      auto ri = [&](const char * k, int & dst) {
+        if (r.contains(k) && r[k].is_number()) dst = int(std::llround(r[k].get<double>()));
+      };
+      ri("x", tn.roi_x);
+      ri("y", tn.roi_y);
+      ri("width", tn.roi_w);
+      ri("height", tn.roi_h);
+    }
+    yd("max_angle_error", tn.max_angle_error);
+    yd("min_lightbar_ratio", tn.min_lightbar_ratio);
+    yd("max_lightbar_ratio", tn.max_lightbar_ratio);
+    yd("min_lightbar_length", tn.min_lightbar_length);
+    yd("min_armor_ratio", tn.min_armor_ratio);
+    yd("max_armor_ratio", tn.max_armor_ratio);
+    yd("max_side_ratio", tn.max_side_ratio);
+    yd("max_rectangular_error", tn.max_rectangular_error);
+    yi("outpost_max_temp_lost_count", tn.outpost_max_temp_lost);
+    yd("yaw_offset", tn.base_yaw_offset_deg);
+    yd("pitch_offset", tn.base_pitch_offset_deg);
+    yd("comming_angle", tn.comming_angle);
+    yd("leaving_angle", tn.leaving_angle);
+    yd("left_yaw_offset", tn.left_yaw_offset_deg);
+    yd("right_yaw_offset", tn.right_yaw_offset_deg);
+    yd("decision_speed", tn.decision_speed);
+    yd("high_speed_delay_time", tn.high_speed_delay_time);
+    yd("low_speed_delay_time", tn.low_speed_delay_time);
+    yd("first_tolerance", tn.first_tolerance);
+    yd("second_tolerance", tn.second_tolerance);
+    yd("judge_distance", tn.judge_distance);
+    yb("auto_fire", tn.auto_fire);
+    if (y.contains("enemy_color") && y["enemy_color"].is_string()) {
+      auto s = y["enemy_color"].get<std::string>();
+      if (s == "red" || s == "blue") tn.enemy_color = s;
+    }
+  }
+  c.yaml_override_count = (j.contains("yaml") && j["yaml"].is_object()) ? int(j["yaml"].size()) : 0;
 
   if (log_it) {
     tools::logger()->info(
       "[ctl] conf={:.2f} ekf(v1={:.0f},v2={:.0f},R×{:.2f}) 偏角(yaw{:.2f}°,pitch{:.2f}°) "
-      "门限={:.1f}° 模式覆盖={} 开火={} 图像={:.0f}fps/{}q/{}px 相机ROI={}x{}",
+      "门限={:.1f}° 模式覆盖={} 开火={} 下行={:.0f}Hz(0=跟图像帧) "
+      "图像={:.0f}fps/{}q/{}px 相机ROI={}x{} yaml覆盖={}项",
       c.yolo_conf, c.ekf_accel_var, c.ekf_angular_var, c.ekf_meas_scale, c.yaw_offset_deg,
-      c.pitch_offset_deg, c.shoot_gate_deg, c.mode_override, c.fire_enable, c.img_fps,
-      c.jpeg_quality, c.img_max_side, c.cam_roi_w, c.cam_roi_h);
+      c.pitch_offset_deg, c.shoot_gate_deg, c.mode_override, c.fire_enable, c.tx_rate_hz,
+      c.img_fps, c.jpeg_quality, c.img_max_side, c.cam_roi_w, c.cam_roi_h, c.yaml_override_count);
   }
   return true;
 }
@@ -727,6 +796,21 @@ int main(int argc, char * argv[])
   uint64_t combined_seq = 0;  // 合并帧累计包数（= 真正的串口 write 次数）
   auto next_nav = t0;       // 下次该发导航帧的时刻（独立于图像帧率）
 
+  // 下行独立节拍（tx_rate_hz>0 时生效）：与 merged 无关，只用于 29B 云台帧。
+  // 没有新图像时用 last_cmd 按固定周期重发，节拍不再被相机 fps 钳住。
+  auto next_tx = t0;
+  std::chrono::steady_clock::time_point last_cmd_img_t = t0;  // last_cmd 对应图像采集时刻
+  auto tx_send_now = [&](const io::VisionToGimbal & g,
+                         std::chrono::steady_clock::time_point img_t) {
+    gimbal->send(g);
+    tx_seq++;
+    tx_mode = g.mode;
+    tx_ts_ms = std::chrono::duration_cast<std::chrono::milliseconds>(img_t - t0).count();
+    tx_sent = true;
+    const auto ts = std::chrono::steady_clock::now();
+    next_tx = ts + std::chrono::microseconds(int64_t(1e6 / std::max(1.0, ctl.tx_rate_hz)));
+  };
+
   while (!exiter.exit()) {
     const auto now = std::chrono::steady_clock::now();
 
@@ -763,6 +847,17 @@ int main(int argc, char * argv[])
     // 无新帧时不能阻塞主循环：只把 camera_ok 置 false，用占位图按正常帧率继续推，
     // 否则整条链路（含 UDP JSON 与可视化）会掉到 1Hz 级
     if (!got_frame) {
+      // 下行独立节拍（tx_rate_hz>0）：相机没新帧也按固定 Hz 重发最近指令，
+      // 节拍与相机帧率无关；串口 0.3s 内没收到合法 43B（serial_live=false）时不发。
+      if (ctl.tx_rate_hz > 0 && !merged && gimbal && last_cmd_valid &&
+          std::chrono::steady_clock::now() >= next_tx) {
+        bool live = false;
+        {
+          std::lock_guard<std::mutex> lock(sh.m);
+          live = sh.q_seq != 0 && tools::delta_time(now, sh.q_t) < 0.3;
+        }
+        if (live) tx_send_now(last_cmd, last_cmd_img_t);
+      }
       const double ph_gap = 1.0 / std::max(5.0, ctl.img_fps);
       if (tools::delta_time(now, last_frame_t) < ph_gap) {
         std::this_thread::sleep_for(2ms);
@@ -892,6 +987,14 @@ int main(int argc, char * argv[])
         last_cmd = g;
         last_cmd_valid = true;
         tx_sent = false;  // 半拍记账：真正发了由 5b 段置 true
+      } else if (ctl.tx_rate_hz > 0) {
+        // 独立节拍：缓存本帧指令（无新图像时靠它重发），到点才真正 write，
+        // 避免相机帧率高于 tx_rate_hz 时超频下发。
+        last_cmd = g;
+        last_cmd_valid = true;
+        last_cmd_img_t = img_t;
+        tx_sent = false;
+        if (std::chrono::steady_clock::now() >= next_tx) tx_send_now(g, img_t);
       } else {
         gimbal->send(g);
         // 真正发出去的那一包才计数：跳号=这帧没发（或串口写失败）
@@ -1084,6 +1187,8 @@ int main(int argc, char * argv[])
       d["cam_height"] = ok ? cs.height : 0;
       d["cam_capture_fps"] = ok ? cs.capture_fps : 0.0;
       d["cam_bandwidth_mbs"] = ok ? cs.bandwidth_mbps : 0.0;
+      d["cam_exposure_ms"] = ok ? cs.exposure_ms : 0.0;
+      d["cam_gain"] = ok ? cs.gain_db : 0.0;
     }
     d["rx_hz"] = rx_hz;
     d["bullet_speed"] = bullet_speed;

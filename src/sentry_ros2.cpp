@@ -417,6 +417,9 @@ struct Control
 
   // ROS2 接口开关（control.json 可热改）：false = 不调 ros2 接口（订阅不生效、不发目标）
   bool ros2_enable = true;
+
+  // 功能13.1：control.json 的 "yaml" 段覆盖项数量（只用于日志）
+  int yaml_override_count = 0;
 };
 
 double pick(const json & j, const char * k, double fallback)
@@ -501,14 +504,71 @@ bool apply_control(const std::string & text, Control & c, bool log_it)
   tn.pitch_offset_deg = c.pitch_offset_deg;
   tn.shoot_gate_deg = c.shoot_gate_deg;
   tn.revision++;
+  // ---- 功能13.1：yaml 参数热覆盖（control.json 的 "yaml" 段）----
+  // 语义：每次解析先清空覆盖，再按 "yaml" 对象里出现的键覆盖；
+  //       从 control.json 删掉某键 = 恢复启动时从 yaml 读到的值。
+  //       类型不符/未知键一律忽略（不让 nlohmann 抛 type_error 崩进程）。
+  tn.reset_yaml_overrides();
+  if (j.contains("yaml") && j["yaml"].is_object()) {
+    const auto & y = j["yaml"];
+    auto yd = [&](const char * k, double & dst) {
+      if (y.contains(k) && y[k].is_number()) dst = y[k].get<double>();
+    };
+    auto yi = [&](const char * k, int & dst) {
+      if (y.contains(k) && y[k].is_number()) dst = int(std::llround(y[k].get<double>()));
+    };
+    auto yb = [&](const char * k, int & dst) {
+      if (y.contains(k) && y[k].is_boolean()) dst = y[k].get<bool>() ? 1 : 0;
+    };
+    yd("threshold", tn.yaml_threshold);
+    yb("use_traditional", tn.use_traditional);
+    yb("use_roi", tn.use_roi);
+    if (y.contains("roi") && y["roi"].is_object()) {
+      const auto & r = y["roi"];
+      auto ri = [&](const char * k, int & dst) {
+        if (r.contains(k) && r[k].is_number()) dst = int(std::llround(r[k].get<double>()));
+      };
+      ri("x", tn.roi_x);
+      ri("y", tn.roi_y);
+      ri("width", tn.roi_w);
+      ri("height", tn.roi_h);
+    }
+    yd("max_angle_error", tn.max_angle_error);
+    yd("min_lightbar_ratio", tn.min_lightbar_ratio);
+    yd("max_lightbar_ratio", tn.max_lightbar_ratio);
+    yd("min_lightbar_length", tn.min_lightbar_length);
+    yd("min_armor_ratio", tn.min_armor_ratio);
+    yd("max_armor_ratio", tn.max_armor_ratio);
+    yd("max_side_ratio", tn.max_side_ratio);
+    yd("max_rectangular_error", tn.max_rectangular_error);
+    yi("outpost_max_temp_lost_count", tn.outpost_max_temp_lost);
+    yd("yaw_offset", tn.base_yaw_offset_deg);
+    yd("pitch_offset", tn.base_pitch_offset_deg);
+    yd("comming_angle", tn.comming_angle);
+    yd("leaving_angle", tn.leaving_angle);
+    yd("left_yaw_offset", tn.left_yaw_offset_deg);
+    yd("right_yaw_offset", tn.right_yaw_offset_deg);
+    yd("decision_speed", tn.decision_speed);
+    yd("high_speed_delay_time", tn.high_speed_delay_time);
+    yd("low_speed_delay_time", tn.low_speed_delay_time);
+    yd("first_tolerance", tn.first_tolerance);
+    yd("second_tolerance", tn.second_tolerance);
+    yd("judge_distance", tn.judge_distance);
+    yb("auto_fire", tn.auto_fire);
+    if (y.contains("enemy_color") && y["enemy_color"].is_string()) {
+      auto s = y["enemy_color"].get<std::string>();
+      if (s == "red" || s == "blue") tn.enemy_color = s;
+    }
+  }
+  c.yaml_override_count = (j.contains("yaml") && j["yaml"].is_object()) ? int(j["yaml"].size()) : 0;
 
   if (log_it) {
     tools::logger()->info(
       "[ctl] conf={:.2f} ekf(v1={:.0f},v2={:.0f},R×{:.2f}) 偏角(yaw{:.2f}°,pitch{:.2f}°) "
-      "门限={:.1f}° 模式覆盖={} 开火={} 图像={:.0f}fps/{}q/{}px 相机ROI={}x{}",
+      "门限={:.1f}° 模式覆盖={} 开火={} 图像={:.0f}fps/{}q/{}px 相机ROI={}x{} yaml覆盖={}项",
       c.yolo_conf, c.ekf_accel_var, c.ekf_angular_var, c.ekf_meas_scale, c.yaw_offset_deg,
       c.pitch_offset_deg, c.shoot_gate_deg, c.mode_override, c.fire_enable, c.img_fps,
-      c.jpeg_quality, c.img_max_side, c.cam_roi_w, c.cam_roi_h);
+      c.jpeg_quality, c.img_max_side, c.cam_roi_w, c.cam_roi_h, c.yaml_override_count);
   }
   return true;
 }
@@ -1182,6 +1242,8 @@ int main(int argc, char * argv[])
       d["cam_height"] = ok ? cs.height : 0;
       d["cam_capture_fps"] = ok ? cs.capture_fps : 0.0;
       d["cam_bandwidth_mbs"] = ok ? cs.bandwidth_mbps : 0.0;
+      d["cam_exposure_ms"] = ok ? cs.exposure_ms : 0.0;
+      d["cam_gain"] = ok ? cs.gain_db : 0.0;
     }
     d["rx_hz"] = rx_hz;
     d["bullet_speed"] = bullet_speed;

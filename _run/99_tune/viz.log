@@ -1,0 +1,17 @@
+[v12] 功能99：/tuning 写入经 tune_schema 校验；/tuning/state 以 4Hz 广播当前 control.json
+[v12] 通道描述：/sentry/raw=(空)，/sentry/pnp=(空)，/sentry/nav=(空)，/sentry/ros2=(空)，/sentry/nav_plan=(空)，/nav/status=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate
+[v12] Foxglove WebSocket: ws://127.0.0.1:8766
+[v12] UDP 9870 已绑定（plot）
+[v12] UDP 9874 已绑定（raw）
+[v12] UDP 9875 已绑定（ann）
+[v12] 就绪：Foxglove 打开 ws://127.0.0.1:8766
+[v12] 通信: 上行 43 B 'S','P' (GimbalToVision) / 下行 38 B 'S','X' (VisionNavFrame 合并帧)
+[v12] 导航: NavPlanner 20Hz → UDP 127.0.0.1:9877；WS publish /nav/goal|/nav/path|/nav/cmd
+[v12] 控制文件: /home/feihu/sp_vision_25/_run/99_tune/control.json（Publish 面板发 /tuning 即可热调参）
+[v12] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
+[v12] 统计: plot=529 img=129/129 客户端=0 通道=64 图像订阅=0
+[v12] 统计: plot=1119 img=267/267 客户端=0 通道=64 图像订阅=0
+[v12] 统计: plot=1707 img=403/403 客户端=0 通道=64 图像订阅=0
+[v12] 统计: plot=2301 img=540/540 客户端=0 通道=64 图像订阅=0
+[v12] 统计: plot=2885 img=676/676 客户端=0 通道=64 图像订阅=0
+[v12] 统计: plot=3479 img=815/814 客户端=0 通道=64 图像订阅=0

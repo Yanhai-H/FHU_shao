@@ -899,6 +899,12 @@ void HikRobot::refresh_stats()
   if (MV_CC_GetFloatValue(handle_, "ResultingFrameRate", &fv) == MV_OK)
     s.fps_result = fv.fCurValue;
 
+  // 曝光/增益当前值（调参页面回显「当前数值」用，避免只显示 control.json 的 -1）
+  if (MV_CC_GetFloatValue(handle_, "ExposureTime", &fv) == MV_OK)
+    s.exposure_ms = fv.fCurValue / 1e3;
+  if (MV_CC_GetFloatValue(handle_, "Gain", &fv) == MV_OK)
+    s.gain_db = fv.fCurValue;
+
   if (MV_CC_GetIntValue(handle_, "PayloadSize", &iv) == MV_OK)
     s.payload_bytes = static_cast<int>(iv.nCurValue);
 

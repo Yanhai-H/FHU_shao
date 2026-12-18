@@ -38,8 +38,14 @@ io::Command Aimer::aim(
   auto target = targets.front();
 
   auto ekf = target.ekf();
-  double delay_time =
-    target.ekf_x()[7] > decision_speed_ ? high_speed_delay_time_ : low_speed_delay_time_;
+  // 功能13.1：yaml 参数热覆盖（NaN / <0 表示沿用 yaml）
+  const double decision_speed =
+    tuning().decision_speed > 0 ? tuning().decision_speed : decision_speed_;
+  const double high_delay =
+    tuning().high_speed_delay_time >= 0 ? tuning().high_speed_delay_time : high_speed_delay_time_;
+  const double low_delay =
+    tuning().low_speed_delay_time >= 0 ? tuning().low_speed_delay_time : low_speed_delay_time_;
+  double delay_time = target.ekf_x()[7] > decision_speed ? high_delay : low_delay;
   // 仿真调参：tuning.json 里给了 delay_time 就用它覆盖（含高低速）
   if (tuning().delay_time >= 0.0) delay_time = tuning().delay_time;
 
@@ -123,9 +129,15 @@ io::Command Aimer::aim(
   // 仿真调参的偏角是叠加量，默认 0 时与原来一致
   const double yaw_trim = tuning().yaw_offset_deg / 57.3;
   const double pitch_trim = tuning().pitch_offset_deg / 57.3;
-  double yaw = std::atan2(final_xyz.y(), final_xyz.x()) + yaw_offset_ + yaw_trim;
+  // 功能13.1：yaml 的 yaw_offset / pitch_offset 可被热覆盖（NaN = 沿用 yaml）
+  const double base_yaw =
+    std::isnan(tuning().base_yaw_offset_deg) ? yaw_offset_ : tuning().base_yaw_offset_deg / 57.3;
+  const double base_pitch = std::isnan(tuning().base_pitch_offset_deg) ?
+                              pitch_offset_ :
+                              tuning().base_pitch_offset_deg / 57.3;
+  double yaw = std::atan2(final_xyz.y(), final_xyz.x()) + base_yaw + yaw_trim;
   double pitch =
-    -(current_traj.pitch + pitch_offset_ + pitch_trim);  //世界坐标系下pitch向上为负
+    -(current_traj.pitch + base_pitch + pitch_trim);  //世界坐标系下pitch向上为负
   return {true, false, yaw, pitch};
 }
 
@@ -133,17 +145,25 @@ io::Command Aimer::aim(
   std::list<Target> targets, std::chrono::steady_clock::time_point timestamp, double bullet_speed,
   io::ShootMode shoot_mode, bool to_now)
 {
-  double yaw_offset;
-  if (shoot_mode == io::left_shoot && left_yaw_offset_.has_value()) {
-    yaw_offset = left_yaw_offset_.value();
-  } else if (shoot_mode == io::right_shoot && right_yaw_offset_.has_value()) {
-    yaw_offset = right_yaw_offset_.value();
-  } else {
-    yaw_offset = yaw_offset_;
+  // 功能13.1：yaml 的 left/right_yaw_offset 也可热覆盖（NaN = 沿用 yaml / 未定义）
+  const double base_yaw =
+    std::isnan(tuning().base_yaw_offset_deg) ? yaw_offset_ : tuning().base_yaw_offset_deg / 57.3;
+  double left_off = left_yaw_offset_.has_value() ? left_yaw_offset_.value() : base_yaw;
+  double right_off = right_yaw_offset_.has_value() ? right_yaw_offset_.value() : base_yaw;
+  if (!std::isnan(tuning().left_yaw_offset_deg))
+    left_off = tuning().left_yaw_offset_deg / 57.3;
+  if (!std::isnan(tuning().right_yaw_offset_deg))
+    right_off = tuning().right_yaw_offset_deg / 57.3;
+
+  double yaw_offset = base_yaw;
+  if (shoot_mode == io::left_shoot) {
+    yaw_offset = left_off;
+  } else if (shoot_mode == io::right_shoot) {
+    yaw_offset = right_off;
   }
 
   auto command = aim(targets, timestamp, bullet_speed, to_now);
-  command.yaw = command.yaw - yaw_offset_ + yaw_offset;
+  command.yaw = command.yaw - base_yaw + yaw_offset;
 
   return command;
 }
@@ -201,8 +221,9 @@ AimPoint Aimer::choose_aim_point(const Target & target)
     coming_angle = 70 / 57.3;
     leaving_angle = 30 / 57.3;
   } else {
-    coming_angle = comming_angle_;
-    leaving_angle = leaving_angle_;
+    // 功能13.1：yaml 的 comming_angle / leaving_angle 可热覆盖（<0 沿用 yaml）
+    coming_angle = tuning().comming_angle > 0 ? tuning().comming_angle / 57.3 : comming_angle_;
+    leaving_angle = tuning().leaving_angle > 0 ? tuning().leaving_angle / 57.3 : leaving_angle_;
   }
 
   // 在小陀螺时，一侧的装甲板不断出现，另一侧的装甲板不断消失，显然前者被打中的概率更高

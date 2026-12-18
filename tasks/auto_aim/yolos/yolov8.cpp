@@ -67,6 +67,14 @@ std::list<Armor> YOLOV8::detect(const cv::Mat & raw_img, int frame_count)
   }
 
   cv::Mat bgr_img;
+  // 功能13.1：yaml 参数热覆盖（control.json 的 yaml 段；哨兵表示沿用 yaml）
+  if (tuning().use_roi >= 0) use_roi_ = (tuning().use_roi != 0);
+  if (tuning().roi_x != kRoiUnset) roi_.x = tuning().roi_x;
+  if (tuning().roi_y != kRoiUnset) roi_.y = tuning().roi_y;
+  if (tuning().roi_w != kRoiUnset) roi_.width = tuning().roi_w;
+  if (tuning().roi_h != kRoiUnset) roi_.height = tuning().roi_h;
+  offset_ = cv::Point2f(roi_.x, roi_.y);
+
   if (use_roi_) {
     if (roi_.width == -1) {  // -1 表示该维度不裁切
       roi_.width = raw_img.cols;
@@ -74,7 +82,17 @@ std::list<Armor> YOLOV8::detect(const cv::Mat & raw_img, int frame_count)
     if (roi_.height == -1) {  // -1 表示该维度不裁切
       roi_.height = raw_img.rows;
     }
-    bgr_img = raw_img(roi_);
+    // 越界/非法 ROI 退回全图（并把 offset 归零），避免 cv::Mat 抛异常把进程带崩
+    cv::Rect r = roi_ & cv::Rect(0, 0, raw_img.cols, raw_img.rows);
+    if (r.width < 8 || r.height < 8) {
+      tools::logger()->warn(
+        "[yolo] ROI 无效（x={} y={} w={} h={}，图像 {}x{}），本帧改用全图", roi_.x, roi_.y,
+        roi_.width, roi_.height, raw_img.cols, raw_img.rows);
+      roi_ = cv::Rect(0, 0, raw_img.cols, raw_img.rows);
+      offset_ = cv::Point2f(0, 0);
+      r = roi_;
+    }
+    bgr_img = raw_img(r);
   } else {
     bgr_img = raw_img;
   }
