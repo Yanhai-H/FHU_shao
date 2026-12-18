@@ -158,12 +158,12 @@ file:///home/feihu/sp_vision_25/New_Start/13.1_sentry_usbmax/tune.html?ws=ws://1
 
 （端口以终端实际打印为准，8765 被占用会自动顺延。）
 
-- 覆盖 `control.json` 全部 **33 项**：算法（`yolo_conf / ekf_accel_var / ekf_angular_var /
+- 覆盖 `control.json` 全部 **34 项**（13 的 33 项 + 13.1 新增 `tx_rate_hz`）：算法（`yolo_conf / ekf_accel_var / ekf_angular_var /
   ekf_meas_scale / min_detect_count / max_temp_lost / delay_time / yaw_offset_deg /
   pitch_offset_deg / shoot_gate_deg`）、运行（`mode_override / fire_enable /
   bullet_speed_sim / sim_yaw_deg / sim_pitch_deg / sim_sweep / img_fps / jpeg_quality /
   img_max_side / publish_images`）、导航与帧（`nav_enable / nav_max_vx / nav_max_wz /
-  nav_timeout_ms / nav_rate_hz / frame_mode / ros2_enable`）、相机（`camera.exposure_ms /
+  nav_timeout_ms / nav_rate_hz / tx_rate_hz / frame_mode / ros2_enable`）、相机（`camera.exposure_ms /
   gain / throughput_mbs / max_fps / roi_w / roi_h`）。
 - 每项都标出**原键名**（`ekf_accel_var`、`camera.exposure_ms` 等），hint 里给**推荐值**；
   页面顶部卡片显示**当前使用的配置**：运行 yaml（`_run/13.1_usbmax/sentry.run.yaml`）、
@@ -181,7 +181,7 @@ file:///home/feihu/sp_vision_25/New_Start/13.1_sentry_usbmax/tune.html?ws=ws://1
 - **可以改曝光**：`camera.exposure_ms` / `camera.gain` 显示相机当前实测值，改动即下发 SDK
   （海康 `ExposureTime` / `Gain`；改后 `/sentry/raw` 的 `cam_exposure_ms` / `cam_gain` 会回显新值）。
 - **导出 YAML**：工具栏「导出 YAML」下载 `tune13_YYYYMMDD_HHMMSS.yaml`，内容：
-  - `control:` 33 项当前生效值（行尾注释写原键名与来源；`mode_override` 跟随电控时省略不写 -1）；
+  - `control:` 全部项当前生效值（行尾注释写原键名与来源；`mode_override` 跟随电控时省略不写 -1）；
   - `yaml:` 当前运行配置里的相关原始键（`min_confidence`、`yaw_offset`、`exposure_ms` 等只读参考）；
   - 文件头写运行 yaml / 源 yaml / 生成时间 / `control.json` 路径。
 - 顶部实时状态来自 `/sentry/raw`（模式/锁定/瞄准/云台/串口/相机/导航/ROS2），
@@ -293,7 +293,7 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13.1_usbmax/control.js
 | 文件 | 作用 |
 |---|---|
 | `start.sh` | 一键启动（13 目录 / `_run/13.1_usbmax`，USB 链路检测 + 生成配置/布局 + 启桥接 + 跑哨兵）；给 `sentry_noros` 传 `--control=_run/13.1_usbmax/control.json`（与桥接写的是同一份） |
-| `tune.html` | **全参数实时调参页面**（33 项，增量 publish `/tuning`，实时状态 + `/tuning/state` 回显 + 预设） |
+| `tune.html` | **全参数实时调参页面**（34 项，增量 publish `/tuning`，实时状态 + `/tuning/state` 回显 + 预设） |
 | `tune13_bridge.py` | 调参服务薄封装：复用 `foxglove_sentry.py`，补「写前重读磁盘 + `tune_schema` 校验/clamp + `/tuning/state` 4Hz 广播」；`--pj-ws-port` 另开 PlotJuggler 专用精简 WS 端（只发 `/sentry/raw`，10Hz 数值字段） |
 | `pj_connect.py` | PlotJuggler 4 适配：通过 MCP 让运行中的 PlotJuggler 连上 `ws://127.0.0.1:<pj端口>`（Foxglove Bridge）并建 4 个曲线页签；`--launch/--status/--stop/--unload/--no-tabs` |
 | `gen_config.py` | 生成运行配置，默认写入 `usb_throughput_limit_mbs=0 / usb_max_fps=0 / usb_pixel_format=BayerRG8 / usb_roi_width=0 / usb_roi_height=0` |

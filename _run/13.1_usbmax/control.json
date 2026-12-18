@@ -1,6 +1,27 @@
 {
-  "yolo_conf": 0.78,
+  "yolo_conf": 0.75,
   "camera": {
-    "exposure_ms": 6.9
-  }
+    "exposure_ms": 11.6,
+    "gain": 15.8
+  },
+  "delay_time": 0.025,
+  "ekf_accel_var": 400.0,
+  "ekf_meas_scale": 1.5,
+  "jpeg_quality": 73,
+  "img_fps": 15.0,
+  "yaml": {
+    "threshold": 148.0,
+    "leaving_angle": 30.0,
+    "comming_angle": 60.0,
+    "yaw_offset": 0.3,
+    "low_speed_delay_time": 0.013,
+    "judge_distance": 3.0,
+    "use_traditional": true,
+    "min_lightbar_length": 8.0,
+    "first_tolerance": 6.5,
+    "max_rectangular_error": 25.0,
+    "max_side_ratio": 1.5
+  },
+  "ekf_angular_var": 1600.0,
+  "shoot_gate_deg": 1.7
 }

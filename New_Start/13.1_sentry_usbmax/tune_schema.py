@@ -55,6 +55,8 @@ FIELDS = {
     "nav_max_wz":         {"type": "float", "min": 0.05, "max": 6.0, "default": 2.0},
     "nav_timeout_ms":     {"type": "float", "min": 50.0, "max": 5000.0, "default": 500.0},
     "nav_rate_hz":        {"type": "float", "min": 1.0, "max": 50.0, "default": 20.0},
+    # 29B 云台帧独立节拍：0=跟图像帧（≈相机 fps），>0=固定 Hz（仅非合并模式生效）
+    "tx_rate_hz":         {"type": "float", "min": 0.0, "max": 500.0, "default": 0.0},
     "frame_mode":         {"type": "enum", "opts": ("auto", "merged", "legacy"), "default": "merged"},
     "ros2_enable":        {"type": "bool", "default": True},
 }

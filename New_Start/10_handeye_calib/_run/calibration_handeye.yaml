@@ -1,4 +1,4 @@
-# 由 prepare_config.py 生成  2026-12-18 20:14:53
+# 由 prepare_config.py 生成  2026-12-18 23:14:43
 # 来源: base=/home/feihu/sp_vision_25/configs/calibration.yaml
 #       内参=/home/feihu/sp_vision_25/configs/sentry.yaml
 # 手眼标定直接读本文件；不要手改，改完重新跑 start.sh 即可。
@@ -6,8 +6,8 @@ pattern_cols: 7
 pattern_rows: 7
 center_distance_mm: 10.0
 R_gimbal2imubody: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-camera_matrix: [2610.47427, 0.0, 1569.12002, 0.0, 2611.77901, 1018.39473, 0.0, 0.0, 1.0]
-distort_coeffs: [-0.073716, 0.105548, -0.00101, -0.000164, 0.0]
+camera_matrix: [5156.6282, 0.0, 1564.26685, 0.0, 5153.71427, 1035.32293, 0.0, 0.0, 1.0]
+distort_coeffs: [-0.034028, 0.20828, -0.001167, -0.001279, 0.0]
 max_reproj_px: 5.0
 vid_pid: "2bdf:0001"
 quaternion_canid: 1

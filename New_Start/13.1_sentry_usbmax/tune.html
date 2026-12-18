@@ -153,8 +153,8 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
       <div id="g-run"></div>
     </div>
     <div class="card">
-      <h2>导航与帧（38B 合并帧）</h2>
-      <div class="gnote">导航字段热改立即生效；帧模式仅启动时决定</div>
+      <h2>导航与帧（通信频率）</h2>
+      <div class="gnote">下行可调：合并帧 38B 用 nav_rate_hz，非合并 29B 用 tx_rate_hz（0=跟图像帧）；上行 43B 由下位机固件决定，视觉侧只读（实时值见状态栏 rx_hz）。帧模式仅启动时决定</div>
       <div id="g-nav"></div>
     </div>
     <div class="card">
@@ -278,7 +278,7 @@ function addLog(note, payload, ok) {
 }
 
 // ---------------------------------------------------------------------------
-// 字段表：control.json 的 33 项（与 13 一致）
+// 字段表：control.json 的 34 项（13 的 33 项 + 13.1 新增 tx_rate_hz）
 //   k: control 原键；eff(): 生效值 {v, src, yKey?, rawKey?}；min/max 仅滑块参考
 // ---------------------------------------------------------------------------
 const FIELDS = [
@@ -378,9 +378,14 @@ const FIELDS = [
   { g:"nav", k:"nav_timeout_ms", t:"float", min:50, max:5000, step:50, label:"导航指令超时 ms",
     hint:"推荐 500；超时发 mode=0 停车",
     eff:(c)=>{ const v=ctlNum(c,"nav_timeout_ms"); return v!==null?{v,src:"control"}:{v:500,src:"default"}; } },
-  { g:"nav", k:"nav_rate_hz", t:"float", min:1, max:50, step:1, label:"下发频率 Hz",
-    hint:"推荐 20；同时决定云台下发频率",
+  { g:"nav", k:"nav_rate_hz", t:"float", min:1, max:50, step:1, label:"合并帧下发频率 Hz（38B）",
+    hint:"推荐 20；决定合并帧 38B 'S','X' 的下发频率（云台+导航同一包）",
     eff:(c)=>{ const v=ctlNum(c,"nav_rate_hz"); return v!==null?{v,src:"control"}:{v:20,src:"default"}; } },
+  { g:"nav", k:"tx_rate_hz", t:"float", min:0, max:500, step:1, label:"云台帧下发频率 Hz（29B 非合并）",
+    hint:"推荐 60；0=跟随图像帧（≈相机 fps）；>0=固定 Hz 独立节拍；仅 --no-lidar / --nav-port=0 的 29B 模式生效",
+    eff:(c)=>{ const v=ctlNum(c,"tx_rate_hz"); return v!==null?{v,src:"control"}:{v:0,src:"default"}; },
+    dyn:(e,c,y,r)=>{ const fm=rawNum(r,"frame_merged"); if(fm===null) return "";
+      return fm ? "当前是合并帧 38B，本项不生效（用上面的 nav_rate_hz）" : "当前是 29B 云台帧" + (e.v>0 ? ("，固定 " + e.v + " Hz") : "，跟随图像帧"); } },
   { g:"nav", k:"frame_mode", t:"enum", label:"帧模式",
     opts:[["auto", "auto（同 merged）"], ["merged", "merged（38B 合并帧）"], ["legacy", "legacy（回退 29B+13B）"]],
     hint:"推荐 merged", warn:"⚠ 仅启动时决定 merged 标志；运行中改只影响日志/校验，不会切换帧格式",
@@ -1414,7 +1419,7 @@ function buildExportYaml() {
   L.push("# 调参文件 control.json: " + (state.ctlPath || "--"));
   L.push("# 启动项覆盖: " + (state.startupPath || "--"));
   L.push("#");
-  L.push("# control: 33 项 control.json 生效值（-1 哨兵已替换为实际生效值；行尾注释为原键名/来源）");
+  L.push("# control: control.json 生效值（-1 哨兵已替换为实际生效值；行尾注释为原键名/来源）");
   L.push("#          可直接作为 control.json 的内容（mode_override 跟随电控时省略，缺省即跟随）");
   L.push("control:");
   for (const f of FIELDS) {
