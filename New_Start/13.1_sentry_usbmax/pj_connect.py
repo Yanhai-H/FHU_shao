@@ -25,6 +25,8 @@
   --launch         没有运行中的 PlotJuggler 时自动启动（plotjuggler4 --mcp）
   --no-tabs        只连接数据流，不建曲线页签
   --status         只打印 PlotJuggler 当前状态（数据集/页签/流）
+  --freeze         暂停 PlotJuggler 流（点左侧 Stream 页 Pause streaming）→ 可框选/放大查看历史
+  --resume         恢复 PlotJuggler 实时流（Resume streaming）
   --stop           停掉连到本端口的 Foxglove Bridge 流，并关闭本脚本建的页签
   --stream-buffer N  PlotJuggler 流缓冲秒数（默认 999；写入 QSettings，重启 PlotJuggler 生效）
   --restart        先结束运行中的 PlotJuggler 再用新缓冲重启（会丢失其未保存工作）
@@ -32,9 +34,12 @@
 """
 
 import argparse
+import base64
+import ctypes
 import glob
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -145,6 +150,217 @@ def restart_plotjuggler():
     deadline = time.time() + 6
     while time.time() < deadline and find_instances():
         time.sleep(0.3)
+
+
+# ---------------------------------------------------------------- PlotJuggler 流暂停/恢复（GUI 点击）
+# 根因：PlotJuggler 4 的 StreamingSourceManager 每 50ms 都会 notifyIngest(live=true)
+# （即使没有新样本），PlotWidget 收到 live 的 samplesIngested 就对相关曲线 resetZoom()
+# 回到全范围 —— 所以实时流下框选/滚轮放大 50ms 内就会被重置；按空格暂停「回放」没用，
+# 流仍在运行；把流缓冲改 999s 也只保留历史，不能阻止 resetZoom。
+# 唯一有效办法：暂停「流」（左侧 Sources → Stream 页的 Pause streaming 按钮），此时
+# paused_=true、live=false，绘制不再 resetZoom；恢复时暂停期间的数据合并回同一数据集。
+# 这里用 MCP 截图 + 模板匹配定位按钮，再用 XTest 点击，实现 --freeze/--resume。
+TPL_DIR = os.path.join(os.path.dirname(HERE), "pj_templates")
+
+
+def _find_pj_window():
+    try:
+        out = subprocess.run(["wmctrl", "-l"], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return None
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) >= 4 and "PlotJuggler" in parts[3]:
+            return parts[0]
+    return None
+
+
+def _client_origin(wid):
+    try:
+        out = subprocess.run(["xwininfo", "-id", wid], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return None
+    def _val(key):
+        m = re.search(key + r":\s+(-?\d+)", out)
+        return int(m.group(1)) if m else None
+    ax, ay = _val("Absolute upper-left X"), _val("Absolute upper-left Y")
+    w, h = _val("Width"), _val("Height")
+    if None in (ax, ay, w, h):
+        return None
+    return ax, ay, w, h
+
+
+def _x_click(x, y):
+    try:
+        libx = ctypes.CDLL("libX11.so.6")
+        libxt = ctypes.CDLL("libXtst.so.6")
+    except OSError as e:
+        log("缺 libX11/libXtst，无法自动点击：%s" % e)
+        return False
+    libx.XOpenDisplay.restype = ctypes.c_void_p
+    libx.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    dpy = libx.XOpenDisplay(None)
+    if not dpy:
+        log("无法打开 X Display（DISPLAY=%s）" % os.environ.get("DISPLAY"))
+        return False
+    try:
+        libx.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        libx.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        libxt.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+        libxt.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+        libxt.XTestFakeMotionEvent(dpy, -1, int(x), int(y), 0)
+        libx.XSync(dpy, 0)
+        time.sleep(0.10)
+        libxt.XTestFakeButtonEvent(dpy, 1, 1, 0)
+        libx.XSync(dpy, 0)
+        time.sleep(0.06)
+        libxt.XTestFakeButtonEvent(dpy, 1, 0, 0)
+        libx.XSync(dpy, 0)
+        time.sleep(0.2)
+        return True
+    except Exception as e:
+        log("X11 点击失败：%s" % e)
+        return False
+    finally:
+        libx.XCloseDisplay(dpy)
+
+
+def _shot_gray(png):
+    try:
+        import cv2
+        import numpy as _np
+    except Exception as e:
+        log("自动暂停需要 cv2/numpy（导入失败: %s）；请手动点击左侧 Stream 页的暂停按钮" % e)
+        return None
+    return cv2.imdecode(_np.frombuffer(png, _np.uint8), cv2.IMREAD_GRAYSCALE)
+
+
+def _match_tpl(gray, tpl_name, roi=None, threshold=0.9):
+    import cv2
+    tpl = cv2.imread(os.path.join(TPL_DIR, tpl_name), cv2.IMREAD_GRAYSCALE)
+    if tpl is None or gray is None:
+        return None
+    h, w = gray.shape[:2]
+    ox = oy = 0
+    region = gray
+    if roi is not None:
+        x0, y0, x1, y1 = [int(v) for v in roi]
+        x0 = max(0, min(w, x0)); x1 = max(0, min(w, x1))
+        y0 = max(0, min(h, y0)); y1 = max(0, min(h, y1))
+        if x1 <= x0 or y1 <= y0 or (x1 - x0) < tpl.shape[1] or (y1 - y0) < tpl.shape[0]:
+            return None
+        region = gray[y0:y1, x0:x1]
+        ox, oy = x0, y0
+    if region.shape[0] < tpl.shape[0] or region.shape[1] < tpl.shape[1]:
+        return None
+    res = cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED)
+    _, mx, _, loc = cv2.minMaxLoc(res)
+    if mx < threshold:
+        return None
+    return (ox + loc[0] + tpl.shape[1] / 2.0, oy + loc[1] + tpl.shape[0] / 2.0, float(mx))
+
+
+def _detect_stream_state(gray, W, H):
+    """返回 ((paused, 客户区x, 客户区y), gray)；找不到返回 (None, gray)"""
+    hs, ws = gray.shape[:2]
+    roi = (0, hs * 0.06, ws * 0.65, hs * 0.45)
+    cands = []
+    for name, paused in (("tpl_pause_btn.png", False), ("tpl_play_btn.png", True)):
+        hit = _match_tpl(gray, name, roi, 0.9)
+        if hit:
+            cands.append((hit[2], paused, hit[0], hit[1]))
+    if not cands:
+        return None, gray
+    cands.sort(reverse=True)
+    _, paused, cx, cy = cands[0]
+    return (paused, cx * (W / float(ws)), cy * (H / float(hs))), gray
+
+
+def _click_stream_tab(gray, W, H, ax, ay):
+    hs, ws = gray.shape[:2]
+    roi = (0, 0, ws * 0.6, hs * 0.14)
+    best = None
+    for name in ("tpl_stream_tab_off.png", "tpl_stream_tab_on.png"):
+        hit = _match_tpl(gray, name, roi, 0.9)
+        if hit and (best is None or hit[2] > best[2]):
+            best = hit
+    if best is None:
+        return False
+    lx = best[0] * (W / float(ws))
+    ly = best[1] * (H / float(hs))
+    return _x_click(ax + lx, ay + ly)
+
+
+def set_stream_paused(desired_paused):
+    insts = find_instances()
+    if not insts:
+        log("没有运行中的 PlotJuggler（MCP 实例不存在）")
+        return 2
+    mcp = Mcp(insts[-1])
+    try:
+        st = mcp.call("get_status")
+    except Exception as e:
+        log("连接 PlotJuggler MCP 失败：%s" % e)
+        return 2
+    if isinstance(st, dict) and st.get("user_dialog"):
+        log("PlotJuggler 有对话框打开（%s），请先关掉" % st.get("user_dialog"))
+        return 2
+    wid = _find_pj_window()
+    if not wid:
+        log("找不到 PlotJuggler 窗口，请手动点击左侧 Stream 页的暂停按钮")
+        return 2
+    try:
+        subprocess.run(["wmctrl", "-i", "-a", wid], capture_output=True, timeout=3)
+    except Exception:
+        pass
+    time.sleep(0.25)
+    geo = _client_origin(wid)
+    if not geo:
+        log("读取 PlotJuggler 窗口位置失败，请手动点击暂停按钮")
+        return 2
+    ax, ay, W, H = geo
+    state = None
+    for attempt in range(2):
+        try:
+            png = mcp.screenshot_png(max_width=0)
+        except Exception as e:
+            log("获取 PlotJuggler 截图失败：%s" % e)
+            return 2
+        gray = _shot_gray(png)
+        if gray is None:
+            return 2
+        info, _ = _detect_stream_state(gray, W, H)
+        if info is not None:
+            state = info
+            break
+        if attempt == 0:
+            if not _click_stream_tab(gray, W, H, ax, ay):
+                log("未能定位左侧 Stream 标签，请手动点击左侧 Stream 页的暂停/继续按钮")
+                return 2
+            time.sleep(0.45)
+    if state is None:
+        log("未能定位暂停按钮（主题/缩放与模板不符？），请手动点击左侧 Stream 页的暂停/继续按钮")
+        return 2
+    cur_paused, lx, ly = state
+    if cur_paused == desired_paused:
+        log("PlotJuggler 流已经是「%s」状态" % ("暂停" if desired_paused else "实时"))
+        return 0
+    if not _x_click(ax + lx, ay + ly):
+        return 2
+    time.sleep(0.45)
+    try:
+        info2, _ = _detect_stream_state(_shot_gray(mcp.screenshot_png(max_width=0)), W, H)
+    except Exception:
+        info2 = None
+    if info2 is not None and info2[0] == desired_paused:
+        if desired_paused:
+            log("已暂停 PlotJuggler 流（左侧 Stream 页 Pause streaming）：现在可框选/滚轮/时间轴放大查看历史；"
+                "查完运行 --resume 恢复实时")
+        else:
+            log("已恢复 PlotJuggler 实时流（Resume streaming）：视图会跟到最新")
+        return 0
+    log("已点击暂停/继续按钮，但状态校验未通过；若画面未变化请手动点击左侧 Stream 页按钮")
+    return 0
 
 
 # 曲线组：字段名 = /sentry/raw 里的 JSON 键（C++ Plotter 的 d 字段）
@@ -283,6 +499,16 @@ class Mcp:
             return json.loads(txt)
         except ValueError:
             return txt
+
+    def screenshot_png(self, max_width=0):
+        """MCP screenshot 工具（max_width=0 原尺寸）→ PNG bytes"""
+        r = self.rpc("tools/call", {"name": "screenshot", "arguments": {"max_width": max_width}}, timeout=20)
+        if "error" in r:
+            raise RuntimeError("MCP screenshot 错误: %s" % r["error"])
+        for c in r.get("result", {}).get("content", []):
+            if c.get("type") == "image" and c.get("data"):
+                return base64.b64decode(c["data"])
+        raise RuntimeError("MCP screenshot 未返回图像")
 
 
 # ---------------------------------------------------------------- 业务
@@ -530,6 +756,10 @@ def main():
     ap.add_argument("--launch", action="store_true", help="没有运行中的 PlotJuggler 时自动启动 plotjuggler4 --mcp")
     ap.add_argument("--no-tabs", action="store_true", help="只连接数据流，不建曲线页签")
     ap.add_argument("--status", action="store_true", help="打印 PlotJuggler 当前状态")
+    ap.add_argument("--freeze", action="store_true",
+                    help="暂停 PlotJuggler 流（自动点击左侧 Stream 页暂停按钮）→ 可框选/放大查看历史；"
+                         "实时样本会让 PlotJuggler 每 50ms 自动回到全范围，必须先暂停流")
+    ap.add_argument("--resume", action="store_true", help="恢复 PlotJuggler 实时流（解除 --freeze）")
     ap.add_argument("--stop", action="store_true", help="停掉连到本端口的流并关闭本脚本建的页签")
     ap.add_argument("--unload", action="store_true", help="配合 --stop：同时卸载该流数据集")
     ap.add_argument("--keep-tabs", action="store_true", help="配合 --stop：保留曲线页签（只看最后数据）")
@@ -538,6 +768,10 @@ def main():
     ap.add_argument("--restart", action="store_true",
                     help="先结束运行中的 PlotJuggler 再用新流缓冲重新启动（会丢失其未保存工作）")
     args = ap.parse_args()
+    if args.freeze:
+        return set_stream_paused(True)
+    if args.resume:
+        return set_stream_paused(False)
     port = args.ws_port or default_port()
     url = url_for(args.host, port)
 

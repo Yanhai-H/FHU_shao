@@ -139,6 +139,9 @@ file:///home/feihu/sp_vision_25/New_Start/14.1_sentry_serial_tuning/tune.html?ws
 bash New_Start/14.1_sentry_serial_tuning/start.sh --plotjuggler   # 启动并自动连接（交互终端不加参数会问 [y/N]）
 /usr/bin/python3 New_Start/14.1_sentry_serial_tuning/pj_connect.py --status
 /usr/bin/python3 New_Start/14.1_sentry_serial_tuning/pj_connect.py --stop
+# 实时流下要放大查看历史：冻结/恢复（等价于点左侧 Stream 页的暂停流按钮）
+/usr/bin/python3 New_Start/14.1_sentry_serial_tuning/pj_connect.py --freeze
+/usr/bin/python3 New_Start/14.1_sentry_serial_tuning/pj_connect.py --resume
 ```
 
 `tune141_bridge.py --pj-ws-port` 另开精简 WS 端（默认 8767，只 advertise `/sentry/raw`，10Hz 数值字段），
@@ -151,7 +154,7 @@ bash New_Start/14.1_sentry_serial_tuning/start.sh --plotjuggler   # 启动并自
 - **卡尔曼 / 距离**：`target_num / target_lock / armor_count / tg_x/y/z / tg_vx/vy/vz / tg_yaw / tg_w / tg_r / tg_dist / pnp_dist / pnp_gimbal_dist`
 - **通信与打弹延迟**：`rx_hz / fps / loop_ms / yolo_ms / tx_age_ms / delay_s / pred_dt_s / fly_s / tx_seq / tx_sent / tx_mode / bullet_speed / bullet_count / cmd_fire / aim_valid`
   （`delay_s` = 实际使用的发弹延迟；`pred_dt_s` = 处理耗时+延迟的总预测提前量；`fly_s` = 弹丸飞行时间）
-- **放大回看会被覆盖**：PlotJuggler 的 Streaming buffer 默认 5 秒（`MainWindow.streamingBufferValue`），旧样本很快被丢弃。`pj_connect.py` 自动写 `999` 秒（`--stream-buffer N`，`0`=不改）；配置只在启动时读取，已开窗口需重启（或 `--restart`）。
+- **实时流下放大查看历史（会跳回全范围）**：PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没有新样本），`PlotWidget` 收到就对相关曲线 `resetZoom()` 回到全范围 —— 所以实时流下框选/滚轮放大 50ms 内就被重置；按空格暂停「回放」也没用（流仍在跑），流缓冲改 999s 只保留历史不能阻止复位。正确做法：**点左侧 Sources → Stream 页的暂停流按钮（Pause streaming，⏸，在 999 sec 左边）** 冻结数据后拖拽框选/滚轮/时间轴放大，查完再点一次恢复（暂停期间数据会合并回同一数据集，视图跟回最新）。命令行可用 `pj_connect.py --freeze` / `--resume` 自动点同一个按钮（MCP 截图模板匹配 + XTest；模板在 `New_Start/pj_templates/`，需 cv2/numpy 和 X11；定位失败时会提示手动点）。`pj_connect.py --freeze` 只控制 PlotJuggler，不影响 Foxglove 调参页和哨兵运行；`--stream-buffer` 仍默认写 999 秒（`--stream-buffer N`，`0`=不改），配置只在启动时读取（已开窗口用 `--restart`）。
 
 ---
 
@@ -188,7 +191,7 @@ bash New_Start/14.1_sentry_serial_tuning/start.sh --plotjuggler   # 启动并自
 | `make_layout.py` / `layout.json` | 16 面板无雷达布局生成器 / 生成结果（含 Plot!cam / RawMessages!cam） |
 | `scene3d.py` | 3D 场景构建（含 PnP 黄十字） |
 | `viewer.html` | 单文件实时查看器（3D 视觉 + PnP 距离 + 图像 + JSON；相机传输/曝光/增益调参在 `tune.html`） |
-| `pj_connect.py` | PlotJuggler 4 MCP 自动连接 + 5 页签 + 流缓冲 999s（`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart`） |
+| `pj_connect.py` | PlotJuggler 4 MCP 自动连接 + 5 页签 + 流缓冲 999s + `--freeze/--resume` 自动点暂停流按钮（放大查看历史）（`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart`） |
 | `elec_protocol.py` | 43B/29B（及 13B/38B）协议参考实现 + 监听工具 |
 | `debug_console.html` | 字节级串口/WS 调试台（43B/29B 模板） |
 | `ws_probe.py` / `ws_grab.py` | WS 通道探针 / 抓帧与 schema 校验 |

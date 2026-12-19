@@ -31,6 +31,8 @@
 #      航向角预测与跟随 / 检测位置与预测位置 / 卡尔曼与距离 / 通信与打弹延迟 / 相机与 USB。
 #      （pj_connect.py 还会把 PlotJuggler 流缓冲 MainWindow.streamingBufferValue 设为 999s，
 #       默认 5s 会丢弃旧样本导致放大回看被覆盖；已运行的窗口需重启或 --restart）
+#      实时流下直接放大总会跳回全范围（PlotJuggler 每 50ms 都 resetZoom；空格暂停回放无效）：
+#      点左侧 Stream 页的暂停流按钮，或运行 pj_connect.py --freeze 冻结 / --resume 恢复
 #   ./start.sh -c xxx --device GPU --com-port /dev/ttyACM0   透传给 gen_config
 #
 # 相机传输调参 UI：启动后浏览器打开 DIR/viewer.html?ws=ws://127.0.0.1:<端口>

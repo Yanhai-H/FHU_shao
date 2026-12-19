@@ -120,7 +120,7 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-pj         # 不启动也不询�
     （相机→装甲板中心距离 = `pnp_dist`；云台原点距离 = `pnp_gimbal_dist`；`tg_*` 只在有目标时由 C++ 输出，无目标时先缺这几条，有目标后重跑一次 `pj_connect.py` 补齐）
   - **通信与打弹延迟**：`rx_hz / fps / loop_ms / yolo_ms / tx_age_ms / delay_s / pred_dt_s / fly_s / tx_seq / tx_sent / nav_vx / nav_wz / nav_age_ms / bullet_speed / bullet_count / cmd_fire / aim_valid`
   - **相机与 USB**：`cam_exposure_ms / cam_gain / cam_capture_fps / cam_bandwidth_mbs / cam_tp_limit / cam_fps_result / cam_fps_set / cam_usb_mbps / cam_link_mbps / cam_width / cam_height`
-  - **放大回看会被覆盖**：PlotJuggler 的 Streaming buffer 默认只有 5 秒（`MainWindow.streamingBufferValue`），旧样本很快被丢弃。`pj_connect.py` 会自动写入 `999` 秒（`--stream-buffer N` 可改；`0`=不改）；配置只在 PlotJuggler 启动时读取，若窗口已经在运行需重启一次（或 `pj_connect.py --restart`）。
+  - **实时流下放大查看历史（会跳回全范围）**：PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没有新样本），`PlotWidget` 收到就对相关曲线 `resetZoom()` 回到全范围 —— 所以实时流下框选/滚轮放大 50ms 内就被重置；按空格暂停「回放」也没用（流仍在跑），流缓冲改 999s 只保留历史不能阻止复位。正确做法：**点左侧 Sources → Stream 页的暂停流按钮（Pause streaming，⏸，在 999 sec 左边）** 冻结数据后拖拽框选/滚轮/时间轴放大，查完再点一次恢复（暂停期间数据会合并回同一数据集，视图跟回最新）。命令行可用 `pj_connect.py --freeze` / `--resume` 自动点同一个按钮（MCP 截图模板匹配 + XTest；模板在 `New_Start/pj_templates/`，需 cv2/numpy 和 X11；定位失败时会提示手动点）。另外 `pj_connect.py` 仍会把流缓冲 `MainWindow.streamingBufferValue` 设为 `999` 秒（`--stream-buffer N`，`0`=不改），保证有约 16 分钟历史可回看；该配置只在 PlotJuggler 启动时读取（已开窗口用 `--restart`）。
 - 输入 `n`（或 `--no-plotjuggler` / `--no-pj`，或非交互运行）→ 不启动、不询问；之后随时可单独连：
 
 ```bash
@@ -129,6 +129,9 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-pj         # 不启动也不询�
 # 只看状态 / 停流 / 停流并卸载旧数据集
 /usr/bin/python3 New_Start/13.1_sentry_usbmax/pj_connect.py --status
 /usr/bin/python3 New_Start/13.1_sentry_usbmax/pj_connect.py --stop
+# 实时流下要放大查看历史：冻结/恢复（等价于点左侧 Stream 页的暂停流按钮）
+/usr/bin/python3 New_Start/13.1_sentry_usbmax/pj_connect.py --freeze
+/usr/bin/python3 New_Start/13.1_sentry_usbmax/pj_connect.py --resume
 /usr/bin/python3 New_Start/13.1_sentry_usbmax/pj_connect.py --stop --unload
 ```
 
@@ -298,7 +301,7 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13.1_usbmax/control.js
 | `start.sh` | 一键启动（13 目录 / `_run/13.1_usbmax`，USB 链路检测 + 生成配置/布局 + 启桥接 + 跑哨兵）；给 `sentry_noros` 传 `--control=_run/13.1_usbmax/control.json`（与桥接写的是同一份） |
 | `tune.html` | **全参数实时调参页面**（34 项，增量 publish `/tuning`，实时状态 + `/tuning/state` 回显 + 预设 + 可选原始/二值化图像预览与原始图/YOLO 反馈帧率） |
 | `tune13_bridge.py` | 调参服务薄封装：复用 `foxglove_sentry.py`，补「写前重读磁盘 + `tune_schema` 校验/clamp + `/tuning/state` 4Hz 广播」；`--pj-ws-port` 另开 PlotJuggler 专用精简 WS 端（只发 `/sentry/raw`，10Hz 数值字段） |
-| `pj_connect.py` | PlotJuggler 4 适配：通过 MCP 让运行中的 PlotJuggler 连上 `ws://127.0.0.1:<pj端口>`（Foxglove Bridge）并建 5 个曲线页签；自动把流缓冲写为 999s；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |
+| `pj_connect.py` | PlotJuggler 4 适配：通过 MCP 让运行中的 PlotJuggler 连上 `ws://127.0.0.1:<pj端口>`（Foxglove Bridge）并建 5 个曲线页签；自动把流缓冲写为 999s；`--freeze/--resume` 自动点暂停流按钮（放大查看历史）；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |
 | `gen_config.py` | 生成运行配置，默认写入 `usb_throughput_limit_mbs=0 / usb_max_fps=0 / usb_pixel_format=BayerRG8 / usb_roi_width=0 / usb_roi_height=0` |
 | `foxglove_sentry.py` | 功能7 桥接副本 + `/cam/stats`、`/cam/*` 标量通道、`/camera/tune` 调参 publish |
 | `viewer.html` | 功能7 查看器副本 + 「相机传输 / USB 链路」调参面板 |
