@@ -136,6 +136,19 @@ def render_map_png(mapper, nav, scale=2):
     return buf.tobytes()
 
 
+def _parse_map_pose(text):
+    """--map-pose "x,y,yaw_deg" → (x, y, yaw_rad)；空/非法返回 None。"""
+    if not text:
+        return None
+    try:
+        parts = [float(v) for v in str(text).replace(" ", "").split(",") if v != ""]
+    except ValueError:
+        return None
+    if len(parts) < 2:
+        return None
+    return (parts[0], parts[1], math.radians(parts[2]) if len(parts) > 2 else 0.0)
+
+
 # --------------------------------------------------------------------- 发布器
 class LidarPublisher:
     """把雷达/建图/导航真实数据推进 Foxglove 的 Hub。
@@ -146,7 +159,7 @@ class LidarPublisher:
     def __init__(self, hub, opts):
         self.hub = hub
         self.o = opts
-        self.mapper = Mapper()
+        self.mapper = self._make_mapper()
         self.nav = Navigator(clearance=opts.clearance)
         self.receiver = None
         self.stop = threading.Event()
@@ -158,8 +171,10 @@ class LidarPublisher:
         self.last_ids = set()
         self.frames_seen = 0
         self.hz_hist = []
-        self.state = "等待雷达"
+        self.state = ("静态地图已加载，等待雷达" if getattr(self.mapper, "static", False)
+                      else "等待雷达")
         self.generation = 0
+        self._last_idle_map = 0.0
         # ---- 导航下发（13 B 'S','N' 帧的唯一入口：C++ 才持有串口）
         self.nav_out_seq = 0
         self.nav_out_hz = 0.0
@@ -172,6 +187,24 @@ class LidarPublisher:
         self.manual = None
         self.manual_seq = 0
         self._manual_timeout_logged = False
+
+    def _make_mapper(self):
+        """在线建图 Mapper；若 --map 指定预建地图则加载为静态地图（不做在线建图）。"""
+        m = Mapper()
+        path = getattr(self.o, "map", "") or ""
+        if not path:
+            return m
+        init = _parse_map_pose(getattr(self.o, "map_pose", "") or "")
+        meta = m.load_map(path, init_pose=init, auto_locate=(init is None))
+        print("[map] 预建地图 %s：%d×%d @ %.3f m，origin=(%.2f, %.2f, %.0f°) → "
+              "障碍 %d 格 / 空闲 %d 格（原图障碍 %d px）；%s"
+              % (meta["name"], meta["width"], meta["height"], meta["resolution"],
+                 meta["origin"][0], meta["origin"][1], math.degrees(meta["origin"][2]),
+                 meta["cells_obs"], meta["cells_free"], meta["map_pixels"],
+                 "首帧自动全局定位（失败可加 --map-pose x,y,yaw）" if init is None
+                 else "初始位姿 (%.2f, %.2f, %.0f°)" % (init[0], init[1], math.degrees(init[2]))),
+              flush=True)
+        return m
 
     # ---------------------------------------------------------------- 生命周期
     def start(self):
@@ -349,9 +382,12 @@ class LidarPublisher:
                 if frame is not None and frame["gen"] != self.generation:
                     # 设备重连：地图与位姿必须重来，否则旧栅格会被新位置"掰弯"
                     self.generation = frame["gen"]
-                    self.mapper = Mapper()
+                    self.mapper = self._make_mapper()
                     self.nav.clear()
-                    print("[lidar] 设备代数 %d，重建地图" % self.generation, flush=True)
+                    print("[lidar] 设备代数 %d，%s" % (
+                        self.generation,
+                        "重新加载静态地图" if getattr(self.mapper, "static", False)
+                        else "重建地图"), flush=True)
             if frame is not None:
                 self._on_frame(frame)
             else:
@@ -369,6 +405,28 @@ class LidarPublisher:
             self.hub.push("/lidar/online", 0, time.time_ns())
             # stamp 保持"最后一次真实点云的时刻"，从来没来过就是 0 —— 不拿当前时间冒充测量时刻
             self._publish_status(self.last_stamp, age, stale=True)
+        # 静态地图：没雷达点云时也定期重发地图（晚连上来的 Foxglove 才能看到）
+        if (getattr(self.mapper, "static", False)
+                and now - getattr(self, "_last_idle_map", 0.0) >= 1.5):
+            self._last_idle_map = now
+            self._publish_map(self.last_stamp or time.time_ns())
+
+    def _publish_map(self, stamp):
+        """发 /map/cells（障碍栅格点云）+ /map/image（占地图 PNG + 路径/位姿/目标）。"""
+        rows, cols = np.nonzero(self.mapper.grid > 0)   # rows=y  cols=x
+        if len(rows):
+            cells = np.column_stack(((cols - CENTER) * RES, (rows - CENTER) * RES,
+                                     np.full(len(rows), 0.05)))
+            self.hub.publish("/map/cells", encode_points(subsample(cells, 6000), stamp),
+                             ts_ns=stamp, schema_name="foxglove.PointCloud",
+                             schema_obj=POINT_SCHEMA)
+        png = render_map_png(self.mapper, self.nav, scale=self.o.map_scale)
+        if png:
+            self.hub.publish("/map/image", {
+                "timestamp": _hdr(stamp), "frame_id": "map", "format": "png",
+                "data": base64.b64encode(png).decode(),
+            }, ts_ns=stamp, schema_name="foxglove.CompressedImage",
+                schema_obj=_IMAGE_SCHEMA_HOLDER[0])
 
     def _on_frame(self, frame):
         stamp = int(frame["stamp_ns"])
@@ -389,10 +447,15 @@ class LidarPublisher:
         # ---- 导航：定位成功才跟踪路径，定位失败就停车（不给基于旧位姿的指令）
         if info["ok"]:
             self.nav.tick(self.mapper)
-            self.state = "导航中" if self.nav.goal is not None else "建图中"
+            if self.nav.goal is not None:
+                self.state = "导航中"
+            elif getattr(self.mapper, "static", False):
+                self.state = "定位中(静态地图)"
+            else:
+                self.state = "建图中"
         else:
             self.nav.vx = self.nav.w = 0.0
-            self.state = "定位暂停"
+            self.state = "地图定位中" if getattr(self.mapper, "static", False) else "定位暂停"
 
         # ---- 点云（真实点，转到 map 系；抽稀到 cloud_max 点）
         if (stamp - self.last_cloud_stamp) >= 1e9 / max(self.o.cloud_fps, 1) and len(pts3):
@@ -408,20 +471,7 @@ class LidarPublisher:
         # ---- 障碍栅格（真实被命中的格子，2 Hz 足够）
         if (stamp - self.last_png_stamp) >= 1e9 / max(self.o.map_fps, 1):
             self.last_png_stamp = stamp
-            rows, cols = np.nonzero(self.mapper.grid > 0)   # rows=y  cols=x
-            if len(rows):
-                cells = np.column_stack(((cols - CENTER) * RES, (rows - CENTER) * RES,
-                                         np.full(len(rows), 0.05)))
-                self.hub.publish("/map/cells", encode_points(subsample(cells, 6000), stamp),
-                                 ts_ns=stamp, schema_name="foxglove.PointCloud",
-                                 schema_obj=POINT_SCHEMA)
-            png = render_map_png(self.mapper, self.nav, scale=self.o.map_scale)
-            if png:
-                self.hub.publish("/map/image", {
-                    "timestamp": _hdr(stamp), "frame_id": "map", "format": "png",
-                    "data": base64.b64encode(png).decode(),
-                }, ts_ns=stamp, schema_name="foxglove.CompressedImage",
-                    schema_obj=_IMAGE_SCHEMA_HOLDER[0])
+            self._publish_map(stamp)
 
         # ---- 3D 导航场景（每帧，8Hz）
         scene = build_nav_scene(stamp, self.mapper.pose, self.nav.path, self.mapper.trail,
@@ -474,6 +524,13 @@ class LidarPublisher:
             "age_ms": age_ms,
             "stale": bool(stale),
             "state": self.state,
+            "map_static": bool(getattr(self.mapper, "static", False)),
+            "map_file": ((self.mapper.map_meta or {}).get("pgm")
+                         if getattr(self.mapper, "static", False) else None),
+            "map_origin": ([round(float(v), 3) for v in self.mapper.map_meta["origin"][:2]]
+                           if getattr(self.mapper, "static", False) else None),
+            "map_resolution": (self.mapper.map_meta["resolution"]
+                               if getattr(self.mapper, "static", False) else None),
             "lidar_status": (self.receiver.status if self.receiver else "未启用雷达"),
             "gen": self.generation,
             "frames": self.frames_seen,

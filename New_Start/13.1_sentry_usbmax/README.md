@@ -51,9 +51,11 @@
 
 ```bash
 cd /home/feihu/sp_vision_25
-bash New_Start/13.1_sentry_usbmax/start.sh            # 视觉 + 雷达 + Foxglove + 相机满速
+bash New_Start/13.1_sentry_usbmax/start.sh            # 视觉 + 雷达 + Foxglove + 相机满速（默认用预建地图 maps/my_map.yaml）
 bash New_Start/13.1_sentry_usbmax/start.sh --check    # 只自检（打印 USB 协商速率）
 bash New_Start/13.1_sentry_usbmax/start.sh --no-lidar # 只跑视觉（等价功能6/7 无雷达）
+bash New_Start/13.1_sentry_usbmax/start.sh --no-map   # 不用预建地图，回到在线建图（功能7 原行为）
+bash New_Start/13.1_sentry_usbmax/start.sh --map maps/my_map.yaml --map-pose 3.4,0.6,0
 
 
 cd /home/feihu/sp_vision_25
@@ -81,6 +83,35 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-pj         # 不启动也不询�
 [相机] USB=USB 3.2 Gen1 / USB 3.0 (5 Gbps) · bcdUSB 3.20 | 协商=5000Mbps | ...
 [相机] 相机理论上限 59.6 fps × 6.00 MB/帧 = 375 MB/s
 ```
+
+### 预建地图导入（`my_map.pgm`，13.1 默认启用）
+
+13.1 默认加载 `New_Start/13.1_sentry_usbmax/maps/my_map.yaml`（+ `my_map.pgm`，
+424×303 @ 0.05 m，origin `[-8.1, -9.98, 0]`，来自 `cod_-rm2026_-navigation` 的 my_map），
+**不再在线建图**，而是把激光对准这张静态地图做 ICP 定位、用地图做 A* 导航：
+
+| 参数 | 说明 |
+|---|---|
+| （默认） | 使用 `maps/my_map.yaml`（静态地图定位/导航） |
+| `--map FILE` | 换一张地图：`.yaml` 或 `.pgm`（.pgm 会自动找同名 .yaml）；支持 ROS map_server 的 `image/resolution/origin/negate/occupied_thresh/free_thresh` |
+| `--map-pose X,Y,YAW` | 地图系初始位姿（米/度，如 `3.4,0.6,0`），不填=首帧自动全局定位 |
+| `--no-map` | 不用预建地图，恢复在线建图（地图原点=首次定位处，功能7 原行为） |
+
+行为与注意：
+
+- 载入时把地图重采样进固定 `600×600 @ 0.10 m`（±30 m）栅格：原图障碍像素覆盖的格必为障碍（薄墙不丢），
+  空闲格要求 ≥75% 像素空闲，其余保持未知；**205 灰色按未知处理**（`free_thresh=0.25` 也不当可通行）。
+- 地图系 = 原 yaml 的 map 坐标系（`origin`/`resolution`/`yaw` 生效）。**goal 坐标要按这张地图系给**
+  （不再以雷达开机处为原点）；`/slam/x,y,yaw_deg`、`3D!map`、`/map/image`、`go.py` 全部用同一坐标。
+- 首帧自动全局定位（空闲区 0.4 m × 15° 粗搜 + ICP）；**对称走廊可能镜像误定位**，
+  已知起点时建议加 `--map-pose`。定位成功后每帧对地图 ICP（最大单帧位移 0.65 m、残差中位数 ≤0.2 m）。
+- 雷达重连（`gen` 变）会重新加载静态地图（丢掉当前位姿，回到初始/自动定位），不会把地图清空；
+  地图本身不改写（不写栅格），所以重启后无需重扫。
+- `/nav/status` 新增 `map_static / map_file / map_origin / map_resolution`，`state` 在静态地图下为
+  `定位中(静态地图)` / `地图定位中` / `导航中`。
+- `--no-lidar --map ...` 也能加载并显示地图（`/map/image`、`/map/cells` 1.5 s 重发一次，晚连上的
+  Foxglove 也能看到），但没有雷达点云就不做定位/导航（手动点动仍可用）。
+- 地图范围须落在 ±30 m 内（本图 21.2×15.15 m 没问题）。
 
 ### 功能13 新增参数
 
@@ -307,6 +338,7 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13.1_usbmax/control.js
 | `viewer.html` | 功能7 查看器副本 + 「相机传输 / USB 链路」调参面板 |
 | `make_layout.py` | 生成 `Youhua.json`（23 面板，新增 `Plot!cam`、`RawMessages!cam`） |
 | `Youhua.json` / `layout.json` | Foxglove 布局（Layouts → Import from file） |
+| `maps/my_map.yaml` + `maps/my_map.pgm` | 13.1 默认预建地图（ROS map_server 格式；`--map` 可换，`--no-map` 回在线建图） |
 | `scene3d.py` `lidar_bridge.py` `livox_mid360.py` `slam2d.py` `nav_scene.py` `elec_protocol.py` `go.py` `ws_probe.py` `ws_grab.py` `debug_console.html` `lidar_selftest.py` `通信协议.md` | 功能7 原样复制（雷达/建图/导航/PnP/电控协议） |
 | `_bak_src/` | 本次改动的 C++ 源文件备份（`io/camera.*`、`io/hikrobot/*`、`src/sentry_noros.cpp`） |
 
