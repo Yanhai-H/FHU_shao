@@ -24,6 +24,12 @@ class Aimer
 {
 public:
   AimPoint debug_aim_point;
+  // 调试输出（功能13.1/14.1 调参页 / PlotJuggler 用）：本帧预测时间与原始指向角
+  double debug_delay_s = 0.0;       // 实际使用的发弹延迟（打弹延迟）s
+  double debug_pred_dt_s = 0.0;     // 总预测提前量（处理耗时 + 发弹延迟）s
+  double debug_fly_time_s = 0.0;    // 弹丸飞行时间 s
+  double debug_pred_yaw_deg = 0.0;  // 预测 yaw 角（不含偏置补偿）deg
+  double debug_pred_pitch_deg = 0.0;// 预测 pitch 角（不含偏置补偿）deg
   explicit Aimer(const std::string & config_path);
   io::Command aim(
     std::list<Target> targets, std::chrono::steady_clock::time_point timestamp, double bullet_speed,

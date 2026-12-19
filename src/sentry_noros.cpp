@@ -1285,6 +1285,12 @@ int main(int argc, char * argv[])
     d["aim_x"] = aim_ok ? aimer.debug_aim_point.xyza[0] : 0.0;
     d["aim_y"] = aim_ok ? aimer.debug_aim_point.xyza[1] : 0.0;
     d["aim_z"] = aim_ok ? aimer.debug_aim_point.xyza[2] : 0.0;
+    // 功能13.1/14.1 调参（PlotJuggler / tune 页）：预测指向角与打弹延迟
+    d["pred_yaw_deg"] = aim_ok ? aimer.debug_pred_yaw_deg : 0.0;
+    d["pred_pitch_deg"] = aim_ok ? aimer.debug_pred_pitch_deg : 0.0;
+    d["pred_dt_s"] = aim_ok ? aimer.debug_pred_dt_s : 0.0;
+    d["fly_s"] = aim_ok ? aimer.debug_fly_time_s : 0.0;
+    d["delay_s"] = aimer.debug_delay_s;  // 实际使用的 delay_time（无目标时保持上次值）
 
     d["cmd_control"] = command.control ? 1 : 0;
     d["cmd_fire"] = command.shoot ? 1 : 0;

@@ -109,6 +109,19 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
   background:#0f1519; border-left:2px solid var(--line); }
 .kfk { color:var(--dim); flex:0 0 auto; min-width:200px; }
 .kfv { color:var(--txt); font-variant-numeric: tabular-nums; word-break:break-all; }
+
+[hidden] { display:none !important; }
+.imgtools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.imgtog { display:inline-flex; align-items:center; gap:8px; padding:4px 10px; border:1px solid var(--line);
+  border-radius:999px; background:#0f1519; color:var(--dim); cursor:pointer; font:inherit; }
+.imgtog .led { width:8px; height:8px; border-radius:50%; background:#5c6770; }
+.imgtog[data-on="1"] { border-color:#1f5f33; color:#8ce99a; }
+.imgtog[data-on="1"] .led { background:var(--green); box-shadow:0 0 6px var(--green); }
+.imgwrap { margin-top:8px; display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:8px; }
+.imgbox { position:relative; background:#05080a; border:1px solid var(--line); border-radius:8px; overflow:hidden; min-height:120px; }
+.imgbox img { display:block; width:100%; height:auto; max-height:520px; object-fit:contain; }
+.imglabel { position:absolute; left:0; right:0; top:0; padding:3px 8px; font-size:11px; color:#d9e5ee;
+  background:linear-gradient(rgba(0,0,0,.72), rgba(0,0,0,0)); pointer-events:none; }
 </style>
 </head>
 </head>
@@ -130,6 +143,30 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
   <div class="card" id="cfgCard">
     <h2>当前使用的配置文件</h2>
     <div id="cfgInfo" class="cfg"><span class="muted">等待 /tuning/state …</span></div>
+  </div>
+
+  <div class="card imgcard" id="imgCard">
+    <h2>实时图像预览（可选：原始图像 / 二值化图像）与帧率</h2>
+    <div class="gnote">默认关闭（不订阅、不占带宽）；打开后才订阅对应通道。原始图像 = /camera/raw（C++ img_fps 节拍）；二值化图像 = /camera/binary（桥接按当前生效 threshold：control.json 的 yaml 覆盖优先，否则运行 yaml，用 BGR2GRAY + THRESHOLD_BINARY 现算）。“YOLO 反馈帧率” = /sentry/raw 实测频率（主循环/推理回传），与图像帧率独立。</div>
+    <div class="imgtools">
+      <button class="imgtog" id="btnImgRaw" data-on="0" aria-pressed="false"><span class="led"></span><span id="txtImgRaw">原始图像：关</span></button>
+      <button class="imgtog" id="btnImgBin" data-on="0" aria-pressed="false"><span class="led"></span><span id="txtImgBin">二值化图像：关</span></button>
+      <span class="pill" id="pillImgRaw"><span class="dot"></span><b>原始图像 未开启</b></span>
+      <span class="pill" id="pillImgBin"><span class="dot"></span><b>二值化 未开启</b></span>
+      <span class="pill" id="pillYoloFb"><span class="dot"></span><b>YOLO 反馈 -- fps</b></span>
+      <span class="muted" id="imgMeta"></span>
+    </div>
+    <div class="imgwrap" id="imgWrap" hidden>
+      <div class="imgbox" id="imgBoxRaw" hidden>
+        <img id="imgElRaw" alt="原始图像">
+        <div class="imglabel" id="lblImgRaw">原始图像</div>
+      </div>
+      <div class="imgbox" id="imgBoxBin" hidden>
+        <img id="imgElBin" alt="二值化图像">
+        <div class="imglabel" id="lblImgBin">二值化图像</div>
+      </div>
+    </div>
+    <div id="imgErr" class="fwarn" hidden></div>
   </div>
 
   <div class="toolbar">
@@ -549,7 +586,7 @@ const KFIN = [
 ];
 
 const GROUPS = ["alg", "run", "nav", "cam"];
-const WANTED = ["/sentry/raw", "/tuning/state"];
+const BASE_WANTED = ["/sentry/raw", "/tuning/state"];
 
 const PRESETS = [
   { name:"EKF 更稳", patch:{ ekf_accel_var:50, ekf_angular_var:200, ekf_meas_scale:0.7 } },
@@ -587,8 +624,10 @@ const STATS = [
 // ---------------------------------------------------------------------------
 const state = {
   ws: null, want: true,
-  channels: {}, topicToChannel: {}, subIdToTopic: {}, nextSub: 1, subscribed: new Set(),
+  channels: {}, topicToChannel: {}, subIdToTopic: {}, topicToSub: {}, nextSub: 1, subscribed: new Set(),
   raw: null, rawAt: 0,
+  showRaw: false, showBin: false, imgRawAt: 0, imgBinAt: 0,
+  rawRate: [], binRate: [], yoloRate: [],
   ctl: {}, yaml: {}, config: {}, startup: {}, ctlPath: "", startupPath: "",
   ctlSeen: false, ctlAt: 0,
   touched: {}, touchedY: {}, touchedS: {}, pending: {}, timers: {},
@@ -1544,11 +1583,12 @@ function applyPreset(p) {
 // ---------------------------------------------------------------------------
 function subscribeWanted() {
   const items = [];
-  for (const topic of WANTED) {
+  for (const topic of wantedTopics()) {
     const cid = state.topicToChannel[topic];
     if (cid === undefined || state.subscribed.has(topic)) continue;
     const sid = state.nextSub++;
     state.subIdToTopic[sid] = topic;
+    state.topicToSub[topic] = sid;
     state.subscribed.add(topic);
     items.push({ id: sid, channelId: cid });
   }
@@ -1568,9 +1608,18 @@ function onText(txt) {
   }
 }
 function handleTopic(topic, msg) {
+  if (topic === IMG_RAW_TOPIC) {
+    if (state.showRaw) showTopicImage(topic, msg);
+    return;
+  }
+  if (topic === IMG_BIN_TOPIC) {
+    if (state.showBin) showTopicImage(topic, msg);
+    return;
+  }
   if (topic === "/sentry/raw") {
     state.raw = msg;
     state.rawAt = Date.now();
+    state.yoloRate.push(state.rawAt);
     scheduleStats();
   } else if (topic === "/tuning/state") {
     state.ctlSeen = true;
@@ -1612,7 +1661,7 @@ function connect() {
   state.ws = ws;
   ws.onopen = () => {
     if (state.ws !== ws) return;
-    state.channels = {}; state.topicToChannel = {}; state.subIdToTopic = {};
+    state.channels = {}; state.topicToChannel = {}; state.subIdToTopic = {}; state.topicToSub = {};
     state.nextSub = 1; state.subscribed = new Set();
     setPill("pillWs", "ok", "已连接");
     $("btnConn").textContent = "断开";
@@ -1645,6 +1694,130 @@ function disconnect(showPill) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// 可选图像预览（原始 / 二值化）与帧率（raw fps / YOLO 反馈 fps）
+// ---------------------------------------------------------------------------
+const IMG_RAW_TOPIC = "/camera/raw";
+const IMG_BIN_TOPIC = "/camera/binary";
+function wantedTopics() {
+  const out = BASE_WANTED.slice();
+  if (state.showRaw) out.push(IMG_RAW_TOPIC);
+  if (state.showBin) out.push(IMG_BIN_TOPIC);
+  return out;
+}
+function updateImgWrap() {
+  const wrap = $("imgWrap");
+  if (wrap) wrap.hidden = !(state.showRaw || state.showBin);
+}
+function toggleImg(which, on) {
+  const isRaw = which === "raw";
+  on = !!on;
+  if (isRaw) state.showRaw = on; else state.showBin = on;
+  const btn = $(isRaw ? "btnImgRaw" : "btnImgBin");
+  const txt = $(isRaw ? "txtImgRaw" : "txtImgBin");
+  const box = $(isRaw ? "imgBoxRaw" : "imgBoxBin");
+  if (btn) { btn.dataset.on = on ? "1" : "0"; btn.setAttribute("aria-pressed", on ? "true" : "false"); }
+  if (txt) txt.textContent = (isRaw ? "原始图像" : "二值化图像") + (on ? "：开" : "：关");
+  if (box) box.hidden = !on;
+  updateImgWrap();
+  if (on) {
+    subscribeWanted();
+  } else {
+    unsubscribeTopic(isRaw ? IMG_RAW_TOPIC : IMG_BIN_TOPIC);
+    const rate = isRaw ? state.rawRate : state.binRate;
+    rate.length = 0;
+    const img = $(isRaw ? "imgElRaw" : "imgElBin");
+    if (img) img.removeAttribute("src");
+    if (isRaw) state.imgRawAt = 0; else state.imgBinAt = 0;
+  }
+  renderImgStats();
+}
+function initImgPreview() {
+  const raw = $("btnImgRaw"), bin = $("btnImgBin");
+  if (raw) raw.onclick = () => toggleImg("raw", !state.showRaw);
+  if (bin) bin.onclick = () => toggleImg("bin", !state.showBin);
+  updateImgWrap();
+  renderImgStats();
+}
+function showTopicImage(topic, msg) {
+  const isRaw = topic === IMG_RAW_TOPIC;
+  const img = $(isRaw ? "imgElRaw" : "imgElBin");
+  const box = $(isRaw ? "imgBoxRaw" : "imgBoxBin");
+  if (!img || !box) return;
+  const now = Date.now();
+  const rate = isRaw ? state.rawRate : state.binRate;
+  rate.push(now);
+  if (isRaw) state.imgRawAt = now; else state.imgBinAt = now;
+  const b64 = (msg && typeof msg.data === "string") ? msg.data : "";
+  if (b64) {
+    const fmt = (msg.format === "png") ? "png" : "jpeg";
+    img.src = "data:image/" + fmt + ";base64," + b64;
+    const lbl = $(isRaw ? "lblImgRaw" : "lblImgBin");
+    if (lbl) lbl.textContent = (isRaw ? "原始图像" : "二值化图像") + " · frame " + (msg.frame_id ?? "--") + " · " + fmt;
+  }
+  renderImgStats();
+}
+function pruneRate(arr, now, winMs) {
+  while (arr.length && arr[0] < now - winMs) arr.shift();
+  return arr;
+}
+function rateFps(arr, now, winMs) {
+  pruneRate(arr, now, winMs);
+  return arr.length * 1000 / winMs;
+}
+function renderImgStats() {
+  const now = Date.now();
+  const win = 2000;
+  const rawFps = rateFps(state.rawRate, now, win);
+  const binFps = rateFps(state.binRate, now, win);
+  const yoloFps = rateFps(state.yoloRate, now, win);
+  const rawAlive = state.imgRawAt && now - state.imgRawAt < 3000;
+  const binAlive = state.imgBinAt && now - state.imgBinAt < 3000;
+  setPill("pillImgRaw", !state.showRaw ? "" : (rawAlive ? "ok" : "warn"),
+          "原始图像 " + (state.showRaw ? fmt1(rawFps) + " fps" : "未开启"));
+  setPill("pillImgBin", !state.showBin ? "" : (binAlive ? "ok" : "warn"),
+          "二值化 " + (state.showBin ? fmt1(binFps) + " fps" : "未开启"));
+  setPill("pillYoloFb", yoloFps > 0 ? "ok" : "", "YOLO 反馈 " + fmt1(yoloFps) + " fps");
+  const meta = $("imgMeta");
+  if (meta) {
+    let imgFps = null;
+    const f = FIELDS.find((x) => x.k === "img_fps");
+    if (f && f.eff) {
+      const e = f.eff(state.ctl || {}, state.yaml || {}, state.raw || {});
+      imgFps = num(e && e.v);
+    }
+    meta.textContent = "img_fps 设定 " + (imgFps !== null ? fmt1(imgFps) : "--") + " fps"
+      + " · 原始图 " + (state.imgRawAt ? ((now - state.imgRawAt) / 1000).toFixed(1) + "s 前" : "无")
+      + " · 二值化 " + (state.imgBinAt ? ((now - state.imgBinAt) / 1000).toFixed(1) + "s 前" : "无")
+      + ((state.showRaw || state.showBin) ? "" : "（点上方按钮开启预览）");
+  }
+  const err = $("imgErr");
+  if (err) {
+    let msg = "";
+    if (state.showRaw && state.imgRawAt && now - state.imgRawAt > 3000)
+      msg = "原始图像 3s 无新帧：检查 control.json 的 publish_images / img_fps 或 C++ 是否在出图";
+    else if (state.showBin && state.imgBinAt && now - state.imgBinAt > 3000)
+      msg = "二值化图像 3s 无新帧：检查桥接日志（cv2 是否可用）或原始图是否在推";
+    else if (state.showRaw && !state.imgRawAt && state.rawAt && now - state.rawAt < 5000)
+      msg = "已订阅 /camera/raw，等待第一帧图像…";
+    else if (state.showBin && state.showRaw && state.imgRawAt && !state.imgBinAt)
+      msg = "已订阅 /camera/binary，等待第一帧二值化预览…";
+    err.hidden = !msg;
+    err.textContent = msg;
+  }
+}
+function unsubscribeTopic(topic) {
+  const sid = state.topicToSub[topic];
+  if (sid === undefined) return;
+  if (state.ws && state.ws.readyState === 1) {
+    try { state.ws.send(JSON.stringify({ op: "unsubscribe", subscriptionIds: [sid] })); } catch (e) {}
+  }
+  delete state.subIdToTopic[sid];
+  delete state.topicToSub[topic];
+  state.subscribed.delete(topic);
+}
+
 // ---------------------------------------------------------------------------
 // 初始化
 // ---------------------------------------------------------------------------
@@ -1664,6 +1837,7 @@ function init() {
   }
   initKF();
   initStats();
+  initImgPreview();
   initPresets();
 
   $("btnConn").onclick = () => {
@@ -1691,6 +1865,7 @@ function init() {
   const qs = new URLSearchParams(location.search);
   if (qs.get("ws")) $("wsUrl").value = qs.get("ws");
   setInterval(() => { if (state.raw) renderStats(); }, 500);
+  setInterval(renderImgStats, 250);
   connect();
 }
 

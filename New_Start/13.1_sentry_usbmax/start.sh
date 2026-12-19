@@ -27,8 +27,10 @@
 #   ./start.sh --no-plotjuggler  不启动也不询问 PlotJuggler（--no-pj 同义）
 #   ./start.sh --pj-ws-port 8767 PlotJuggler 专用 WS 端口（默认 8767，被占自动顺延）
 #      PlotJuggler 用自带 Foxglove Bridge 插件连 ws://127.0.0.1:<pj端口>，
-#      该端口只发 /sentry/raw（10Hz 数值字段），自动建 4 个曲线页签：
-#      云台与瞄准 / 目标与 EKF / 通信与导航 / 相机与 USB。
+#      该端口只发 /sentry/raw（10Hz 数值字段），自动建 5 个曲线页签：
+#      航向角预测与跟随 / 检测位置与预测位置 / 卡尔曼与距离 / 通信与打弹延迟 / 相机与 USB。
+#      （pj_connect.py 还会把 PlotJuggler 流缓冲 MainWindow.streamingBufferValue 设为 999s，
+#       默认 5s 会丢弃旧样本导致放大回看被覆盖；已运行的窗口需重启或 --restart）
 #   ./start.sh -c xxx --device GPU --com-port /dev/ttyACM0   透传给 gen_config
 #
 # 相机传输调参 UI：启动后浏览器打开 DIR/viewer.html?ws=ws://127.0.0.1:<端口>
@@ -440,7 +442,7 @@ if [ "$USE_FOXGLOVE" -eq 1 ] && [ "$USE_PJ" -ne 2 ]; then
   info "PlotJuggler 专用 WS: ws://127.0.0.1:$PJ_WS_PORT（只发 /sentry/raw，10Hz 数值字段）"
   if [ "$USE_PJ" -eq 0 ]; then
     if [ -n "$PJ_BIN" ] && [ -t 0 ] && [ "$CHECK_ONLY" -eq 0 ]; then
-      printf '  %s启动 PlotJuggler 4 并自动连接（4 个曲线页签）？[y/N] %s' "$D" "$N"
+      printf '  %s启动 PlotJuggler 4 并自动连接（5 个曲线页签）？[y/N] %s' "$D" "$N"
       read -r -t 15 _ans || _ans=""
       case "${_ans:-}" in
         y|Y|yes|YES) USE_PJ=1 ;;
@@ -589,7 +591,7 @@ if [ "$USE_FOXGLOVE" -eq 1 ] && [ -n "${DISPLAY:-}" ] && [ -n "$FG_BIN" ]; then
 fi
 
 if [ "$USE_PJ" -eq 1 ]; then
-  # 后台连接：--launch 时若 PlotJuggler 没开就启动它；等哨兵出第一帧 /sentry/raw 后建 4 个页签
+  # 后台连接：--launch 时若 PlotJuggler 没开就启动它；等哨兵出第一帧 /sentry/raw 后建 5 个页签
   ( /usr/bin/python3 "$DIR/pj_connect.py" --ws-port "$PJ_WS_PORT" --launch ) > "$RUN/pj.log" 2>&1 &
   PJ_ACTIVE=1
 fi
@@ -599,7 +601,7 @@ printf '  %s布局：%s/Youhua.json（Layouts → Import from file）%s\n' "$D" 
 printf '  %s查看器：file://%s/viewer.html?ws=ws://127.0.0.1:%s（相机传输面板在左侧卡片）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
 printf '  %s调参：file://%s/tune.html?ws=ws://127.0.0.1:%s（33 项 control + 30 项 yaml 热覆盖 + 启动项 + 卡尔曼预测）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
 if [ "$USE_PJ" -eq 1 ]; then
-  printf '  %sPlotJuggler：ws://127.0.0.1:%s（4 个曲线页签；日志 %s/pj.log；也可单独跑 pj_connect.py --status）%s\n' "$D" "$PJ_WS_PORT" "${RUN#$ROOT/}" "$N"
+  printf '  %sPlotJuggler：ws://127.0.0.1:%s（5 个曲线页签；日志 %s/pj.log；也可单独跑 pj_connect.py --status）%s\n' "$D" "$PJ_WS_PORT" "${RUN#$ROOT/}" "$N"
 else
   printf '  %sPlotJuggler：未启动（需要时随时跑 /usr/bin/python3 %s/pj_connect.py --launch，或下次加 --plotjuggler）%s\n' "$D" "${DIR#$ROOT/}" "$N"
 fi

@@ -51,17 +51,26 @@ io::Command Aimer::aim(
 
   if (bullet_speed < 14) bullet_speed = 23;
 
+  // 调试输出：发弹延迟与预测时间（每帧 aim 都刷新；无效点会保持 0 预测字段）
+  debug_delay_s = delay_time;
+  debug_pred_dt_s = 0.0;
+  debug_fly_time_s = 0.0;
+  debug_pred_yaw_deg = 0.0;
+  debug_pred_pitch_deg = 0.0;
+
   // 考虑detecor和tracker所消耗的时间，此外假设aimer的用时可忽略不计
   auto future = timestamp;
   if (to_now) {
     double dt;
     dt = tools::delta_time(std::chrono::steady_clock::now(), timestamp) + delay_time;
+    debug_pred_dt_s = dt;
     future += std::chrono::microseconds(int(dt * 1e6));
     target.predict(future);
   }
 
   else {
     auto dt = 0.005 + delay_time;  //detector-aimer耗时0.005+发弹延时0.1
+    debug_pred_dt_s = dt;
     // tools::logger()->info("dt is {:.4f} second", dt);
     future += std::chrono::microseconds(int(dt * 1e6));
     target.predict(future);
@@ -126,6 +135,9 @@ io::Command Aimer::aim(
 
   // 计算最终角度
   Eigen::Vector3d final_xyz = debug_aim_point.xyza.head(3);
+  debug_fly_time_s = current_traj.fly_time;
+  debug_pred_yaw_deg = std::atan2(final_xyz.y(), final_xyz.x()) * 57.3;
+  debug_pred_pitch_deg = -current_traj.pitch * 57.3;
   // 仿真调参的偏角是叠加量，默认 0 时与原来一致
   const double yaw_trim = tuning().yaw_offset_deg / 57.3;
   const double pitch_trim = tuning().pitch_offset_deg / 57.3;

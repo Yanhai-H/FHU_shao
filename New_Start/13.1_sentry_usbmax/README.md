@@ -57,7 +57,7 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-lidar # 只跑视觉（等价功
 
 
 cd /home/feihu/sp_vision_25
-bash New_Start/13.1_sentry_usbmax/start.sh          # 交互终端会问：启动 PlotJuggler 4 并自动连接（4 个曲线页签）？[y/N]
+bash New_Start/13.1_sentry_usbmax/start.sh          # 交互终端会问：启动 PlotJuggler 4 并自动连接（5 个曲线页签）？[y/N]
 bash New_Start/13.1_sentry_usbmax/start.sh --plotjuggler   # 不询问，直接启动并连接（--pj 同义）
 bash New_Start/13.1_sentry_usbmax/start.sh --no-pj         # 不启动也不询问
 
@@ -107,18 +107,20 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-pj         # 不启动也不询�
 `start.sh` 在交互终端里会问一句：
 
 ```
-启动 PlotJuggler 4 并自动连接（4 个曲线页签）？[y/N]
+启动 PlotJuggler 4 并自动连接（5 个曲线页签）？[y/N]
 ```
 
 - 输入 `y`（或启动时加 `--plotjuggler` / `--pj`）→ 若 PlotJuggler 没开就自动启动
   `plotjuggler4 --mcp`，用它的 **Foxglove Bridge** 数据源连 `ws://127.0.0.1:<pj端口>`
-  （默认 8767，被占自动顺延，实际端口写在 `_run/13.1_usbmax/pj_ws_port`），并建 4 个页签：
-  - **云台与瞄准**：`cmd_yaw_deg / gimbal_yaw_deg / err_yaw_deg / cmd_pitch_deg / gimbal_pitch_deg / err_pitch_deg / aim_valid`
-  - **目标与 EKF**：`target_num / target_lock / tg_dist / pnp_dist / pnp_gimbal_dist / pnp_count / tg_w`
-    （`tg_vx/vy/vz/yaw/r` 只在有目标时由 C++ 输出；无目标时先缺这几条，有目标后重跑一次
-    `pj_connect.py` 即可补齐）
-  - **通信与导航**：`rx_hz / fps / loop_ms / yolo_ms / tx_age_ms / nav_vx / nav_wz / nav_age_ms / bullet_speed / bullet_count / cmd_fire`
+  （默认 8767，被占自动顺延，实际端口写在 `_run/13.1_usbmax/pj_ws_port`），并建 5 个页签：
+  - **航向角预测与跟随（yaw/pitch）**（单独一页）：`pred_yaw_deg / cmd_yaw_deg / gimbal_yaw_deg / err_yaw_deg / pred_pitch_deg / cmd_pitch_deg / gimbal_pitch_deg / err_pitch_deg / aim_valid / tg_yaw / tg_w`
+    （`pred_*` = 纯预测指向角，不含偏置补偿；`cmd_*` = 最终下发目标角；`gimbal_*` = 云台实际角）
+  - **检测位置与预测位置**：`pnp_world_x/y/z / pnp_gimbal_x/y/z`（PnP 检测位置）、`tg_x/y/z`（EKF 目标中心）、`aim_x/y/z`（预测瞄准点）、`pnp_count / target_lock`
+  - **卡尔曼 / 距离**：`target_num / target_lock / armor_count / tg_x/y/z / tg_vx/vy/vz / tg_yaw / tg_w / tg_r / tg_dist / pnp_dist / pnp_gimbal_dist`
+    （相机→装甲板中心距离 = `pnp_dist`；云台原点距离 = `pnp_gimbal_dist`；`tg_*` 只在有目标时由 C++ 输出，无目标时先缺这几条，有目标后重跑一次 `pj_connect.py` 补齐）
+  - **通信与打弹延迟**：`rx_hz / fps / loop_ms / yolo_ms / tx_age_ms / delay_s / pred_dt_s / fly_s / tx_seq / tx_sent / nav_vx / nav_wz / nav_age_ms / bullet_speed / bullet_count / cmd_fire / aim_valid`
   - **相机与 USB**：`cam_exposure_ms / cam_gain / cam_capture_fps / cam_bandwidth_mbs / cam_tp_limit / cam_fps_result / cam_fps_set / cam_usb_mbps / cam_link_mbps / cam_width / cam_height`
+  - **放大回看会被覆盖**：PlotJuggler 的 Streaming buffer 默认只有 5 秒（`MainWindow.streamingBufferValue`），旧样本很快被丢弃。`pj_connect.py` 会自动写入 `999` 秒（`--stream-buffer N` 可改；`0`=不改）；配置只在 PlotJuggler 启动时读取，若窗口已经在运行需重启一次（或 `pj_connect.py --restart`）。
 - 输入 `n`（或 `--no-plotjuggler` / `--no-pj`，或非交互运行）→ 不启动、不询问；之后随时可单独连：
 
 ```bash
@@ -158,6 +160,7 @@ file:///home/feihu/sp_vision_25/New_Start/13.1_sentry_usbmax/tune.html?ws=ws://1
 
 （端口以终端实际打印为准，8765 被占用会自动顺延。）
 
+- **可选图像预览与帧率**：页面顶部「实时图像预览」卡片默认关闭（不订阅不占带宽）；可分别打开**原始图像**（订阅 `/camera/raw`）与**二值化图像**（订阅 `/camera/binary`，桥接按当前生效 `threshold`：`control.json` 的 yaml 覆盖优先、否则运行 yaml，用 BGR2GRAY + THRESHOLD_BINARY 现算，需 cv2/numpy），并实时显示**原始图像帧率**、**二值化帧率**与 **YOLO 反馈帧率**（`/sentry/raw` 实测），与 `img_fps` 设定对照。
 - 覆盖 `control.json` 全部 **34 项**（13 的 33 项 + 13.1 新增 `tx_rate_hz`）：算法（`yolo_conf / ekf_accel_var / ekf_angular_var /
   ekf_meas_scale / min_detect_count / max_temp_lost / delay_time / yaw_offset_deg /
   pitch_offset_deg / shoot_gate_deg`）、运行（`mode_override / fire_enable /
@@ -293,9 +296,9 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13.1_usbmax/control.js
 | 文件 | 作用 |
 |---|---|
 | `start.sh` | 一键启动（13 目录 / `_run/13.1_usbmax`，USB 链路检测 + 生成配置/布局 + 启桥接 + 跑哨兵）；给 `sentry_noros` 传 `--control=_run/13.1_usbmax/control.json`（与桥接写的是同一份） |
-| `tune.html` | **全参数实时调参页面**（34 项，增量 publish `/tuning`，实时状态 + `/tuning/state` 回显 + 预设） |
+| `tune.html` | **全参数实时调参页面**（34 项，增量 publish `/tuning`，实时状态 + `/tuning/state` 回显 + 预设 + 可选原始/二值化图像预览与原始图/YOLO 反馈帧率） |
 | `tune13_bridge.py` | 调参服务薄封装：复用 `foxglove_sentry.py`，补「写前重读磁盘 + `tune_schema` 校验/clamp + `/tuning/state` 4Hz 广播」；`--pj-ws-port` 另开 PlotJuggler 专用精简 WS 端（只发 `/sentry/raw`，10Hz 数值字段） |
-| `pj_connect.py` | PlotJuggler 4 适配：通过 MCP 让运行中的 PlotJuggler 连上 `ws://127.0.0.1:<pj端口>`（Foxglove Bridge）并建 4 个曲线页签；`--launch/--status/--stop/--unload/--no-tabs` |
+| `pj_connect.py` | PlotJuggler 4 适配：通过 MCP 让运行中的 PlotJuggler 连上 `ws://127.0.0.1:<pj端口>`（Foxglove Bridge）并建 5 个曲线页签；自动把流缓冲写为 999s；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |
 | `gen_config.py` | 生成运行配置，默认写入 `usb_throughput_limit_mbs=0 / usb_max_fps=0 / usb_pixel_format=BayerRG8 / usb_roi_width=0 / usb_roi_height=0` |
 | `foxglove_sentry.py` | 功能7 桥接副本 + `/cam/stats`、`/cam/*` 标量通道、`/camera/tune` 调参 publish |
 | `viewer.html` | 功能7 查看器副本 + 「相机传输 / USB 链路」调参面板 |

@@ -8,7 +8,7 @@
 - **启动项覆盖**（`startup_overrides.yaml`）：`yolo_name/device/camera_name/com_port/usb_*/...` 下次启动生效
 - **卡尔曼预测计算**（tune.html 里输入距离/速度/转速/弹速/延时 → 推荐 `(v1, v2, R×)` 与 `delay_time`）
 - **相机 USB 满速**（`gen_config.py` 默认写 `usb_throughput_limit_mbs=0 / usb_max_fps=0 / usb_pixel_format=BayerRG8 / usb_roi=0x0`）
-- **PlotJuggler 4 适配**（`--plotjuggler`：独立精简 WS 端 `/sentry/raw` 10Hz，自动建 4 个曲线页签）
+- **PlotJuggler 4 适配**（`--plotjuggler`：独立精简 WS 端 `/sentry/raw` 10Hz，自动建 5 个曲线页签；自动修流缓冲）
 
 运行目录 **`_run/14.1_serial/`**（与功能14 `_run/14_serial/`、功能13.1 `_run/13.1_usbmax/` 隔离）。
 ⚠ 9870/9874/9875 是 C++ 写死的 UDP 端口，因此**同一时刻只能跑一个哨兵进程**（14 / 14.1 / 13.1 不要同时启动）。
@@ -99,6 +99,7 @@ file:///home/feihu/sp_vision_25/New_Start/14.1_sentry_serial_tuning/tune.html?ws
   遍历 `(v1, v2, R×)` 给推荐值，可一键应用到 EKF。
 - **导出 YAML**：control 生效值 + `yaml_overrides` + `yaml` 当前生效值 + `startup_overrides`。
 - **状态回显**：`/tuning/state` 4Hz 广播 `control` + `yaml` 原值 + `config`（运行/源/生成时间）+ `startup`。
+- **可选图像预览**：tune.html 顶部「实时图像预览」默认关闭；可分别打开**原始图像**（订阅 `/camera/raw`）与**二值化图像**（订阅 `/camera/binary`，桥接按当前生效 `threshold` 用 BGR2GRAY + THRESHOLD_BINARY 现算，需 cv2/numpy），并显示**原始图像帧率**、**二值化帧率**与 **YOLO 反馈帧率**（`/sentry/raw` 实测）。
 
 ### 3.2 直接写 `control.json`（与 tune.html 等价，200ms 热加载）
 
@@ -141,9 +142,16 @@ bash New_Start/14.1_sentry_serial_tuning/start.sh --plotjuggler   # 启动并自
 ```
 
 `tune141_bridge.py --pj-ws-port` 另开精简 WS 端（默认 8767，只 advertise `/sentry/raw`，10Hz 数值字段），
-避免 PlotJuggler 的 Foxglove Bridge 插件在无数据通道上卡订阅。自动建 4 个曲线页签：
-**云台与瞄准 / 目标与 EKF / 通信与下行（tx_seq / tx_sent / tx_mode 等）/ 相机与 USB**。
+避免 PlotJuggler 的 Foxglove Bridge 插件在无数据通道上卡订阅。自动建 5 个曲线页签：
+**航向角预测与跟随（yaw/pitch）/ 检测位置与预测位置 / 卡尔曼与距离 / 通信与下行（打弹延迟、tx_seq 等）/ 相机与 USB**。
 `start.sh --pj-ws-port N` 可改端口；被占自动顺延并写 `_run/14.1_serial/pj_ws_port`。
+
+- **航向角预测与跟随**：`pred_yaw_deg / cmd_yaw_deg / gimbal_yaw_deg / err_yaw_deg / pred_pitch_deg / cmd_pitch_deg / gimbal_pitch_deg / err_pitch_deg / aim_valid / tg_yaw / tg_w`
+- **检测位置与预测位置**：`pnp_world_x/y/z / pnp_gimbal_x/y/z`（PnP 检测位置）、`tg_x/y/z`（EKF 目标中心）、`aim_x/y/z`（预测瞄准点）、`pnp_count / target_lock`
+- **卡尔曼 / 距离**：`target_num / target_lock / armor_count / tg_x/y/z / tg_vx/vy/vz / tg_yaw / tg_w / tg_r / tg_dist / pnp_dist / pnp_gimbal_dist`
+- **通信与打弹延迟**：`rx_hz / fps / loop_ms / yolo_ms / tx_age_ms / delay_s / pred_dt_s / fly_s / tx_seq / tx_sent / tx_mode / bullet_speed / bullet_count / cmd_fire / aim_valid`
+  （`delay_s` = 实际使用的发弹延迟；`pred_dt_s` = 处理耗时+延迟的总预测提前量；`fly_s` = 弹丸飞行时间）
+- **放大回看会被覆盖**：PlotJuggler 的 Streaming buffer 默认 5 秒（`MainWindow.streamingBufferValue`），旧样本很快被丢弃。`pj_connect.py` 自动写 `999` 秒（`--stream-buffer N`，`0`=不改）；配置只在启动时读取，已开窗口需重启（或 `--restart`）。
 
 ---
 
@@ -180,7 +188,7 @@ bash New_Start/14.1_sentry_serial_tuning/start.sh --plotjuggler   # 启动并自
 | `make_layout.py` / `layout.json` | 16 面板无雷达布局生成器 / 生成结果（含 Plot!cam / RawMessages!cam） |
 | `scene3d.py` | 3D 场景构建（含 PnP 黄十字） |
 | `viewer.html` | 单文件实时查看器（3D 视觉 + PnP 距离 + 图像 + JSON；相机传输/曝光/增益调参在 `tune.html`） |
-| `pj_connect.py` | PlotJuggler 4 MCP 自动连接 + 4 页签（`--launch/--status/--stop/--unload/--no-tabs`） |
+| `pj_connect.py` | PlotJuggler 4 MCP 自动连接 + 5 页签 + 流缓冲 999s（`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart`） |
 | `elec_protocol.py` | 43B/29B（及 13B/38B）协议参考实现 + 监听工具 |
 | `debug_console.html` | 字节级串口/WS 调试台（43B/29B 模板） |
 | `ws_probe.py` / `ws_grab.py` | WS 通道探针 / 抓帧与 schema 校验 |

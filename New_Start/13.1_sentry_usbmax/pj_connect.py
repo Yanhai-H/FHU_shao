@@ -12,7 +12,7 @@
   里的端口 + token，HTTP POST /mcp）让它：
     1) 启动/复用 Foxglove Bridge 流，连 ws://127.0.0.1:<pj_ws_port>
     2) 等 /sentry/raw 出现
-    3) 用 plot_tab 建 4 个曲线页签（云台/目标/通信/相机）
+    3) 用 plot_tab 建 5 个曲线页签（航向预测跟随/检测与预测位置/卡尔曼距离/通信打弹延迟/相机）
 
 用法（一般由 start.sh 自动调用；也可单独跑）：
   /usr/bin/python3 New_Start/13.1_sentry_usbmax/pj_connect.py --ws-port 8767 --launch
@@ -26,6 +26,8 @@
   --no-tabs        只连接数据流，不建曲线页签
   --status         只打印 PlotJuggler 当前状态（数据集/页签/流）
   --stop           停掉连到本端口的 Foxglove Bridge 流，并关闭本脚本建的页签
+  --stream-buffer N  PlotJuggler 流缓冲秒数（默认 999；写入 QSettings，重启 PlotJuggler 生效）
+  --restart        先结束运行中的 PlotJuggler 再用新缓冲重启（会丢失其未保存工作）
   --unload         配合 --stop：同时卸载该流数据集（默认保留已收数据）
 """
 
@@ -50,19 +52,127 @@ TOPIC = "/sentry/raw"
 TAB_PREFIX = "sentry131-"
 STREAM_SOURCE = "Foxglove Bridge"
 
+# PlotJuggler 的 Streaming buffer length（秒）：默认 5 秒会丢弃旧样本 → 放大/回看时数据被新数据覆盖。
+# 对应 QSettings 键 "MainWindow.streamingBufferValue"（PlotJuggler4.conf 的 [General] 段，
+# 控件范围 1~999，LeftPanel.ui 的 streamingSpinBox）。只在启动 PlotJuggler 时读取一次。
+DEFAULT_BUFFER_S = 999
+
+
+def pj_conf_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "PlotJuggler", "PlotJuggler4.conf")
+
+
+def ensure_stream_buffer(seconds=DEFAULT_BUFFER_S):
+    """把 PlotJuggler 的流缓冲秒数写入 QSettings 配置（不覆盖更大的已有值）。
+    返回 (changed, old_value, new_value)；seconds<=0 表示不改。"""
+    if seconds is None or int(seconds) <= 0:
+        return (False, None, None)
+    seconds = max(1, min(999, int(seconds)))
+    path = pj_conf_path()
+    key = "MainWindow.streamingBufferValue"
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines()
+    out, section = [], None
+    found_sec, found_key, old_val = False, False, None
+    for line in lines:
+        st = line.strip()
+        if st.startswith("[") and st.endswith("]"):
+            if section == "General" and not found_key:
+                out.append(key + "=%d" % seconds)
+                found_key = True
+            section = st[1:-1]
+            if section == "General":
+                found_sec = True
+            out.append(line)
+            continue
+        if section in (None, "General") and "=" in line:
+            k = line.split("=", 1)[0].strip()
+            if k == key:
+                try:
+                    old_val = int(line.split("=", 1)[1].strip())
+                except ValueError:
+                    old_val = None
+                if old_val is not None and old_val >= seconds:
+                    out.append(line)
+                    return (False, old_val, old_val)
+                out.append(key + "=%d" % seconds)
+                found_key = True
+                continue
+        out.append(line)
+    if not found_key:
+        if not found_sec:
+            if out and out[-1].strip():
+                out.append("")
+            out.append("[General]")
+        out.append(key + "=%d" % seconds)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(nl.join(out) + nl)
+    os.replace(tmp, path)
+    return (True, old_val, seconds)
+
+
+def apply_stream_buffer(seconds):
+    """写 QSettings 并打印日志；返回是否修改了配置"""
+    changed, old, new = ensure_stream_buffer(seconds)
+    if changed:
+        log("流缓冲 streamingBufferValue: %s → %d 秒（默认 5 秒会丢弃旧样本，放大/回看会被覆盖）"
+            % ("未设置/默认 5" if old is None else "%d" % old, new))
+    elif new is not None:
+        log("流缓冲 streamingBufferValue=%d 秒（已满足，不改）" % new)
+    return changed
+
+
+def restart_plotjuggler():
+    """结束运行中的 PlotJuggler 实例（让新缓冲配置生效）；调用方随后 --launch 重开"""
+    insts = find_instances()
+    if not insts:
+        log("没有运行中的 PlotJuggler 可重启")
+        return
+    for inst in insts:
+        try:
+            os.kill(int(inst.get("pid", 0)), signal.SIGTERM)
+            log("已结束 PlotJuggler pid=%s（重启后新流缓冲生效）" % inst.get("pid"))
+        except (OSError, ValueError) as e:
+            log("结束 PlotJuggler pid=%s 失败: %s" % (inst.get("pid"), e))
+    deadline = time.time() + 6
+    while time.time() < deadline and find_instances():
+        time.sleep(0.3)
+
+
 # 曲线组：字段名 = /sentry/raw 里的 JSON 键（C++ Plotter 的 d 字段）
 TABS = [
-    ("yaw", "云台与瞄准", [
-        "cmd_yaw_deg", "gimbal_yaw_deg", "err_yaw_deg",
-        "cmd_pitch_deg", "gimbal_pitch_deg", "err_pitch_deg", "aim_valid",
+    # 航向角（yaw/pitch）预测与跟随单独一页：pred_* = 纯预测指向角（不含偏置），
+    # cmd_* = 最终下发目标角，gimbal_* = 云台实际角，err_* = 指令-实际
+    ("yaw", "航向角预测与跟随（yaw/pitch）", [
+        "pred_yaw_deg", "cmd_yaw_deg", "gimbal_yaw_deg", "err_yaw_deg",
+        "pred_pitch_deg", "cmd_pitch_deg", "gimbal_pitch_deg", "err_pitch_deg",
+        "aim_valid", "tg_yaw", "tg_w",
     ]),
-    ("target", "目标与 EKF", [
-        "target_num", "target_lock", "tg_dist", "pnp_dist", "pnp_gimbal_dist", "pnp_count",
-        "tg_vx", "tg_vy", "tg_vz", "tg_yaw", "tg_r", "tg_w",
+    ("pos", "检测位置与预测位置", [
+        "pnp_world_x", "pnp_world_y", "pnp_world_z",
+        "pnp_gimbal_x", "pnp_gimbal_y", "pnp_gimbal_z",
+        "tg_x", "tg_y", "tg_z",
+        "aim_x", "aim_y", "aim_z",
+        "pnp_count", "target_lock",
     ]),
-    ("comm", "通信与导航", [
+    ("kf", "卡尔曼 / 距离", [
+        "target_num", "target_lock", "armor_count",
+        "tg_x", "tg_y", "tg_z", "tg_vx", "tg_vy", "tg_vz", "tg_yaw", "tg_w", "tg_r",
+        "tg_dist", "pnp_dist", "pnp_gimbal_dist",
+    ]),
+    ("comm", "通信与打弹延迟", [
         "rx_hz", "fps", "loop_ms", "yolo_ms", "tx_age_ms",
-        "nav_vx", "nav_wz", "nav_age_ms", "bullet_speed", "bullet_count", "cmd_fire",
+        "delay_s", "pred_dt_s", "fly_s",
+        "tx_seq", "tx_sent", "nav_vx", "nav_wz", "nav_age_ms",
+        "bullet_speed", "bullet_count", "cmd_fire", "aim_valid",
     ]),
     ("cam", "相机与 USB", [
         "cam_exposure_ms", "cam_gain", "cam_capture_fps", "cam_bandwidth_mbs",
@@ -282,8 +392,18 @@ def wait_topic(mcp, timeout=25.0):
 
 
 def do_connect(args, url):
+    changed = False
+    if getattr(args, 'stream_buffer', 0):
+        changed = apply_stream_buffer(args.stream_buffer)
     inst = None
     insts = find_instances()
+    if getattr(args, 'restart', False):
+        if insts:
+            restart_plotjuggler()
+            insts = find_instances()
+        args.launch = True
+    elif insts and changed:
+        log("注意：PlotJuggler 正在运行，新流缓冲要重启 PlotJuggler 才生效（可加 --restart，或手动重开窗口）")
     if insts:
         inst = insts[-1]
     elif args.launch:
@@ -413,6 +533,10 @@ def main():
     ap.add_argument("--stop", action="store_true", help="停掉连到本端口的流并关闭本脚本建的页签")
     ap.add_argument("--unload", action="store_true", help="配合 --stop：同时卸载该流数据集")
     ap.add_argument("--keep-tabs", action="store_true", help="配合 --stop：保留曲线页签（只看最后数据）")
+    ap.add_argument("--stream-buffer", type=int, default=DEFAULT_BUFFER_S,
+                    help="PlotJuggler 流缓冲秒数 1~999（默认 %d；写入 QSettings，重启 PlotJuggler 生效；0=不改）" % DEFAULT_BUFFER_S)
+    ap.add_argument("--restart", action="store_true",
+                    help="先结束运行中的 PlotJuggler 再用新流缓冲重新启动（会丢失其未保存工作）")
     args = ap.parse_args()
     port = args.ws_port or default_port()
     url = url_for(args.host, port)

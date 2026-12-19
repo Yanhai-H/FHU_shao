@@ -31,6 +31,13 @@ import time
 
 import yaml
 
+try:  # 二值化预览可选依赖：没装 cv2/numpy 时只禁用 /camera/binary
+    import cv2 as _cv2
+    import numpy as _np
+except Exception:
+    _cv2 = None
+    _np = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 if HERE not in sys.path:
@@ -47,6 +54,7 @@ STATE_HZ = 4.0
 NAV_TOPICS = ("/nav/goal", "/nav/target")
 CAMERA_TOPICS = ("/camera/tune", "/camera/usb")
 STARTUP_TOPIC = "/startup"
+BINARY_TOPIC = "/camera/binary"   # 二值化预览（BGR2GRAY + threshold，与 detector 一致）
 
 # ---- PlotJuggler 适配（功能13.1）----
 # PlotJuggler 4 的 Foxglove Bridge 插件按批订阅（每批约 8 个通道，等前一批有数据才继续），
@@ -89,6 +97,7 @@ def _patch():
     orig_init = B.__init__
     orig_publish = B.on_publish
     orig_on_plot = B.on_plot
+    orig_on_jpeg = B.on_jpeg
 
     def __init__(self, hub, ws, control_path, cfg_path):
         # 预注册状态通道：客户端一连接就能在 advertise 里看到
@@ -98,6 +107,10 @@ def _patch():
         # 所以必须在客户端连进来之前 ensure 一遍（否则 PlotJuggler 只能看到 /cam/*）
         for _key, _topic, _ in fs.PLOT_TOPICS:
             hub.ensure(_topic)
+        # 二值化预览通道：必须在客户端连进来之前把 schema 注册好（同 /camera/raw）
+        hub.ensure(BINARY_TOPIC, "foxglove.CompressedImage", fs.IMAGE_SCHEMA)
+        if _cv2 is None:
+            fs.log("[binary] 未安装 cv2/numpy，/camera/binary 二值化预览不可用（原始图像不受影响）")
         orig_init(self, hub, ws, control_path, cfg_path)
         self._tune_mtime = self._stat_mtime()
         self._last_state = 0.0
@@ -349,7 +362,61 @@ def _patch():
         except Exception as e:
             fs.log("[pj] 发布失败:", e)
 
+    def _effective_threshold(self):
+        """当前生效的二值化阈值：control.json 的 yaml 覆盖优先，其次运行 yaml，默认 150"""
+        def _num(v):
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        cy = self.control.get("yaml") if isinstance(self.control, dict) else None
+        if isinstance(cy, dict) and "threshold" in cy:
+            v = _num(cy.get("threshold"))
+            if v is not None:
+                return v
+        yi = getattr(self, "_yaml_info", None)
+        y = yi.get("yaml", {}) if isinstance(yi, dict) else {}
+        v = _num(y.get("threshold")) if isinstance(y, dict) else None
+        return v if v is not None else 150.0
+
+    def _binary_wanted(self):
+        ch = self.hub.channels.get(BINARY_TOPIC)
+        if ch is None:
+            return False
+        for c in list(self.hub.clients):
+            if not c.alive:
+                continue
+            if ch.id in list(c.subs.values()):
+                return True
+        return False
+
+    def _publish_binary(self, jpeg):
+        if _cv2 is None or _np is None or not self._binary_wanted():
+            return
+        try:
+            img = _cv2.imdecode(_np.frombuffer(jpeg, dtype=_np.uint8), _cv2.IMREAD_COLOR)
+            if img is None:
+                return
+            gray = _cv2.cvtColor(img, _cv2.COLOR_BGR2GRAY)
+            th = min(255.0, max(0.0, self._effective_threshold()))
+            _, bimg = _cv2.threshold(gray, th, 255.0, _cv2.THRESH_BINARY)
+            ok, buf = _cv2.imencode(".jpg", bimg, [int(_cv2.IMWRITE_JPEG_QUALITY), 80])
+            if ok:
+                self.hub.push_image(BINARY_TOPIC, buf.tobytes(), "camera", time.time_ns())
+        except Exception as e:
+            now = time.time()
+            if now - getattr(self, "_bin_warn_at", 0.0) > 5.0:
+                self._bin_warn_at = now
+                fs.log("[binary] 生成二值化预览失败:", e)
+
+    def on_jpeg(self, which, data):
+        orig_on_jpeg(self, which, data)
+        # 原始图先照常推送；二值化预览只在有订阅者时按当前 threshold 现算
+        if which == "raw":
+            self._publish_binary(data)
+
     B.__init__ = __init__
+    B.on_jpeg = on_jpeg
+    B._publish_binary = _publish_binary
+    B._binary_wanted = _binary_wanted
+    B._effective_threshold = _effective_threshold
     B.on_plot = on_plot
     B._stat_mtime = _stat_mtime
     B._reload_from_disk = _reload_from_disk
