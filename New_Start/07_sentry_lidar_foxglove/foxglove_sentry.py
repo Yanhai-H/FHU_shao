@@ -836,6 +836,12 @@ def main():
     ap.add_argument("--cloud-max", type=int, default=8000, help="单帧点云最多发多少点（等间隔抽稀）")
     ap.add_argument("--map-fps", type=float, default=2.0, help="占据栅格图刷新频率")
     ap.add_argument("--map-scale", type=int, default=2, help="栅格图放大倍数（600 格 ×2 = 1200px）")
+    # ---- 预建地图（ROS map_server 的 .yaml/.pgm）：加载后静态地图定位/导航，不再在线建图
+    ap.add_argument("--map", default="",
+                    help="预建栅格地图 .yaml 或 .pgm（如 New_Start/07_sentry_lidar_foxglove/maps/my_map.yaml）；"
+                         "加载后不写栅格、只对地图 ICP 定位；空=在线建图")
+    ap.add_argument("--map-pose", default="",
+                    help="地图系初始位姿 x,y,yaw_deg（不填=首帧自动全局定位；对称走廊建议给定初值）")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
@@ -905,8 +911,10 @@ def main():
 
     # ---- 功能7：雷达/建图/导航（同进程、同一个 WS 服务，不额外占端口）
     lidar_bridge.set_image_schema(IMAGE_SCHEMA)
-    if args.lidar:
+    if args.lidar or args.map:
         LIDAR[0] = lidar_bridge.LidarPublisher(hub, args).start()
+        if not args.lidar:
+            log("雷达已关闭（--no-lidar）：已加载地图只显示/规划用（无雷达点云 → 无定位/导航）")
     else:
         log("雷达已关闭（--no-lidar），只跑视觉部分")
 

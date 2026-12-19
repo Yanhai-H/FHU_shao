@@ -15,9 +15,11 @@
 
 ```bash
 cd /home/feihu/sp_vision_25
-New_Start/07_sentry_lidar_foxglove/start.sh            # 视觉 + 雷达 + Foxglove 界面
+New_Start/07_sentry_lidar_foxglove/start.sh            # 视觉 + 雷达 + Foxglove 界面（默认用预建地图 maps/my_map.yaml）
 New_Start/07_sentry_lidar_foxglove/start.sh --check    # 只自检，不启动（会真的去探测雷达 3 s）
 New_Start/07_sentry_lidar_foxglove/start.sh --no-lidar # 等价功能6，只跑视觉
+New_Start/07_sentry_lidar_foxglove/start.sh --no-map   # 不用预建地图，回到在线建图
+New_Start/07_sentry_lidar_foxglove/start.sh --map maps/my_map.yaml --map-pose 3.4,0.6,0
 ```
 
 常用参数（其余沿用功能6：`-c <配置>`、`--no-camera`、`--no-serial`、`--ws-port`）：
@@ -26,6 +28,10 @@ New_Start/07_sentry_lidar_foxglove/start.sh --no-lidar # 等价功能6，只跑�
 |---|---|
 | `--no-lidar` / `--lidar` | 关/开雷达（默认开） |
 | `--lidar-ip 192.168.1.12` | 跳过广播发现，直连指定雷达 |
+| （默认） | 使用 `maps/my_map.yaml` 预建地图（静态地图定位/导航，不再在线建图） |
+| `--map FILE` | 换一张地图：`.yaml` 或 `.pgm`（.pgm 自动找同名 .yaml；ROS map_server 格式） |
+| `--map-pose X,Y,YAW` | 地图系初始位姿（米/度，如 `3.4,0.6,0`），不填=首帧自动全局定位 |
+| `--no-map` | 不用预建地图，恢复在线建图（原功能7 行为） |
 | `--lidar-host 192.168.1.50` | 本机网卡 IP（多网卡时必须指定） |
 | `--z-min -0.25` `--z-max 0.65` | 参与建图的高度带（雷达系，米）：排除地面与天花板 |
 | `--clearance 0.28` | A\* 净空半径（米），走廊窄就调小 |
@@ -46,6 +52,26 @@ New_Start/07_sentry_lidar_foxglove/start.sh --no-lidar # 等价功能6，只跑�
 
 ---
 
+## 1b. 预建地图导入（`my_map.pgm`，默认启用）
+
+07 默认加载 `New_Start/07_sentry_lidar_foxglove/maps/my_map.yaml`（+ `my_map.pgm`，
+424×303 @ 0.05 m，origin `[-8.1, -9.98, 0]`，来自 `cod_-rm2026_-navigation` 的 my_map），
+**不再在线建图**，而是把激光对准这张静态地图做 ICP 定位、用地图做 A* 导航：
+
+- 载入时重采样进原有 `600×600 @ 0.10 m`（±30 m）栅格：原图障碍像素覆盖的格必为障碍（薄墙不丢），
+  空闲格要求 ≥75% 像素空闲，其余保持未知；**205 灰色按未知处理**（`free_thresh=0.25` 也不当可通行）。
+- 地图系 = 原 yaml 的 map 坐标系（`origin`/`resolution`/`yaw` 生效）。**goal 坐标按这张地图系给**
+  （不再以雷达开机处为原点）；`/slam/*`、`3D!map`、`/map/image`、`go.py` 全部用同一坐标。
+- 首帧自动全局定位（空闲区 0.4 m × 15° 粗搜 + ICP）；对称走廊可能镜像误定位，已知起点建议加 `--map-pose`。
+- 静态地图模式不写栅格、每帧只对地图 ICP 定位；雷达重连（`gen` 变）重新加载静态地图（位姿归初值/自动定位），
+  不会清空地图。`--no-map` 时才走原来的在线建图（原点=首次定位处、重连清空重建）。
+- `/nav/status` 新增 `map_static / map_file / map_origin / map_resolution`，`state` 为
+  `定位中(静态地图)` / `地图定位中` / `导航中`。
+- `--no-lidar --map ...` 也能加载并显示地图（`/map/image`、`/map/cells` 1.5 s 重发），但无雷达点云不做定位/导航。
+- 地图范围须落在 ±30 m 内（本图 21.2×15.15 m）。
+
+---
+
 ## 2. 设目的地（三种方式，都发到同一个入口）
 
 ```bash
@@ -56,7 +82,8 @@ echo '{"clear":true}'     | nc -u -w0 127.0.0.1 9876
 # 3) Foxglove 的 Publish 面板：topic=/nav/goal，payload={"x":...,"y":...}
 ```
 
-坐标系是 **map**（雷达首次成功定位的位置为原点，x 为当时正前方，单位米）。
+坐标系是 **map**：默认预建地图时是 yaml 的 map 坐标系（`origin` 为原点）；`--no-map` 在线建图时才是
+「雷达首次成功定位的位置为原点，x 为当时正前方」，单位米。
 规划成功后 `/nav/scene` 里出现橙色路径，`/map/image` 上也会画出来，
 `/nav/status` 的 `guide` 字段给出"左转 23° · 剩余 3.2 m"这样的文字。
 
@@ -330,7 +357,8 @@ cd New_Start/07_sentry_lidar_foxglove
 | 文件 | 作用 |
 |---|---|
 | `livox_mid360.py` | Mid-360S 发现/配置/收包；`--probe` 可用于启动前探测；无 psutil 时退回 `ip` 命令 |
-| `slam2d.py` | 关键帧点-面 ICP + 占据栅格 + A\* + 路径跟踪（删掉了原仓库的仿真器） |
+| `slam2d.py` | 关键帧点-面 ICP + 占据栅格 + A\* + 路径跟踪；`Mapper.load_map` 支持预建地图（map_server yaml/pgm）静态定位 |
+| `maps/my_map.yaml` + `maps/my_map.pgm` | 07 默认预建地图（`--map` 可换，`--no-map` 回在线建图） |
 | `nav_scene.py` | 位姿/路径/轨迹/目标 → `foxglove.SceneUpdate`（frame=map，id 固定） |
 | `lidar_bridge.py` | 发布器：点云/栅格/地图 PNG/导航场景/状态/曲线；目标点 UDP 入口 |
 | `foxglove_sentry.py` | 功能6 的桥 + 雷达集成（`--lidar/--no-lidar` 等参数） |
@@ -348,5 +376,6 @@ cd New_Start/07_sentry_lidar_foxglove
 
 - 二维平面假设：需要雷达**水平**安装、缓慢移动；大角度倾斜、快速旋转会掉定位；
 - 没有 IMU 去畸变、没有回环校正、不跨楼层；地图 60×60 m（600 格 × 0.1 m）用完为止；
-- 点云中断超过 8 s 会自动重新发现设备，**重连后地图从零重建**（`gen` 变号，侧栏可看）；
+- 点云中断超过 8 s 会自动重新发现设备：在线建图模式（`--no-map`）**重连后地图从零重建**；预建地图模式重新加载地图（位姿回到初值/自动定位）；
+- 预建地图固定不变、不写回；地图文件需是 ROS map_server 格式且范围在 ±30 m 内；
 - 导航只给建议速度，底盘驱动需要电控扩帧（见 [通信协议.md](通信协议.md) 第 7 节）。

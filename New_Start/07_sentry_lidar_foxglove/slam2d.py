@@ -18,6 +18,8 @@
 """
 import heapq
 import math
+import os
+import re
 import time
 
 import numpy as np
@@ -53,6 +55,124 @@ def project(points):
     return points[order[first]]
 
 
+# ---------------------------------------------------------------------- 预建地图（ROS map_server）
+def _parse_map_yaml(path):
+    """读 map_server 风格 yaml（image/resolution/origin/negate/thresholds），不依赖 PyYAML。"""
+    meta = {}
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if not line or ":" not in line:
+                continue
+            k, v = line.split(":", 1)
+            meta[k.strip()] = v.strip().strip('"').strip("'")
+
+    def _nums(text):
+        m = re.search(r"\[(.*?)\]", text)
+        if m:
+            text = m.group(1)
+        return [float(x) for x in text.replace(",", " ").split() if x]
+
+    origin = _nums(meta["origin"]) if "origin" in meta else [0.0, 0.0, 0.0]
+    while len(origin) < 3:
+        origin.append(0.0)
+    return {
+        "image": meta.get("image", ""),
+        "resolution": float(meta.get("resolution", 0.05)),
+        "origin": origin[:3],
+        "negate": int(float(meta.get("negate", 0))),
+        "occupied_thresh": float(meta.get("occupied_thresh", 0.65)),
+        "free_thresh": float(meta.get("free_thresh", 0.25)),
+        "mode": meta.get("mode", "trinary"),
+    }
+
+
+def read_pgm(path):
+    """读 P5/P2 PGM → (H,W) uint8。支持 # 注释；只依赖 numpy。"""
+    with open(path, "rb") as f:
+        data = f.read()
+    tokens = []
+    i, n = 0, len(data)
+    while len(tokens) < 4 and i < n:
+        while i < n and data[i] in b" \t\r\n":
+            i += 1
+        if i < n and data[i:i + 1] == b"#":
+            while i < n and data[i] not in b"\r\n":
+                i += 1
+            continue
+        j = i
+        while j < n and data[j] not in b" \t\r\n":
+            j += 1
+        tokens.append(data[i:j])
+        i = j
+    if len(tokens) < 4:
+        raise ValueError("PGM 头部不完整: %s" % path)
+    magic = tokens[0].decode("ascii", "replace")
+    if magic not in ("P5", "P2"):
+        raise ValueError("不支持的 PGM 格式 %s（只支持 P5/P2）: %s" % (magic, path))
+    w, h, maxv = int(tokens[1]), int(tokens[2]), int(tokens[3])
+    if magic == "P5":
+        if i >= n or data[i] not in b" \t\r\n":
+            raise ValueError("PGM 头与数据之间缺少空白: %s" % path)
+        i += 1
+        raw = np.frombuffer(data[i:i + w * h], dtype=np.uint8)
+        if len(raw) < w * h:
+            raise ValueError("PGM 数据不足（期望 %d 字节，只有 %d）" % (w * h, len(raw)))
+        img = raw.reshape(h, w).astype(np.uint8)
+        if maxv != 255:
+            img = np.clip(img.astype(np.float32) * 255.0 / maxv, 0, 255).astype(np.uint8)
+    else:
+        vals = np.array(data[i:].split()[:w * h], dtype=np.float32)
+        if len(vals) < w * h:
+            raise ValueError("PGM 数据不足（P2 期望 %d 个值，只有 %d）" % (w * h, len(vals)))
+        img = np.clip(vals * 255.0 / maxv, 0, 255).astype(np.uint8).reshape(h, w)
+    return img
+
+
+def load_ros_map(path):
+    """读 .yaml 或 .pgm（.pgm 自动找同名 .yaml）→ (occupied, free, unknown, meta)。
+
+    分类遵循 map_server trinary：occ=(255-pixel)/255（negate=1 时 1-occ），
+    occ>occupied_thresh 障碍、occ<free_thresh 空闲、其余未知。
+    注意：map_saver 的未知灰是 205，公式值 0.196 在 free_thresh=0.25 时会被误判成
+    空闲，这里显式把 205 归为未知（避免把未探索区域当可通行）。
+    """
+    path = os.path.abspath(path)
+    meta = None
+    if path.lower().endswith(".pgm"):
+        img_path = path
+        for ext in (".yaml", ".yml"):
+            cand = os.path.splitext(path)[0] + ext
+            if os.path.exists(cand):
+                meta = _parse_map_yaml(cand)
+                meta["yaml"] = cand
+                break
+        if meta is None:
+            meta = {"image": os.path.basename(path), "resolution": 0.05,
+                    "origin": [0.0, 0.0, 0.0], "negate": 0,
+                    "occupied_thresh": 0.65, "free_thresh": 0.25, "mode": "trinary"}
+    else:
+        meta = _parse_map_yaml(path)
+        meta["yaml"] = path
+        ip = meta.get("image") or (os.path.splitext(os.path.basename(path))[0] + ".pgm")
+        img_path = ip if os.path.isabs(ip) else os.path.join(os.path.dirname(path), ip)
+    img = read_pgm(img_path)
+    pix = img.astype(np.float32)
+    occ = (255.0 - pix) / 255.0
+    if meta["negate"]:
+        occ = 1.0 - occ
+    occupied = occ > meta["occupied_thresh"]
+    free = occ < meta["free_thresh"]
+    unknown = ~(occupied | free)
+    if not meta["negate"]:
+        gray_unknown = (np.abs(pix - 205.0) <= 1.0) & ~occupied
+        unknown |= gray_unknown
+        free &= ~unknown
+    meta.update({"width": int(img.shape[1]), "height": int(img.shape[0]),
+                 "pgm": img_path, "name": os.path.basename(img_path)})
+    return occupied, free, unknown, meta
+
+
 class Mapper:
     """一帧 2D 扫描 → 位姿 + 占据栅格。所有对外字段都是真实计算出来的，没有占位值。"""
 
@@ -66,11 +186,108 @@ class Mapper:
         self.status = "等待扫描"
         self.frames = 0
         self.route_cells = []
+        # 预建地图（load_map 后 static=True）：静态栅格 + 地图系位姿 + 对地图 ICP 定位
+        self.static = False
+        self.map_meta = None
+        self._need_locate = False
         # 最近一帧的真实观测量
         self.last = {
             "ok": False, "pts": 0, "matched": 0, "iters": 0, "res": float("nan"),
             "dx": 0.0, "dy": 0.0, "dyaw": 0.0, "ms": 0.0,
         }
+
+    # ---------------------------------------------------------------- 预建地图导入
+    def load_map(self, yaml_or_pgm, init_pose=None, auto_locate=True):
+        """加载 ROS map_server 风格的 .yaml/.pgm 作为静态地图（替代在线建图）。
+
+        * 栅格重采样进本类固定的 600×600 / 0.10 m 世界（任何地图，只要范围 ≤ ±30 m）；
+        * 地图系 = 原 yaml 的 map 坐标系（origin/resolution/yaw 全部生效），
+          不是在线建图时的“首次定位处为原点”——goal 也要按这个 map 系给；
+        * 静态地图模式不写栅格（不做在线建图），每帧只对准地图做 ICP 定位；
+        * init_pose=(x, y, yaw_rad) 给定初值；为 None 且 auto_locate=True 时首帧全局粗定位；
+        * 返回地图信息 dict（供日志/状态显示）。
+        """
+        occupied, free, unknown, meta = load_ros_map(yaml_or_pgm)
+        H, W = meta["height"], meta["width"]
+        res = float(meta["resolution"])
+        ox, oy, oyaw = meta["origin"][:3]
+        c, s = math.cos(oyaw), math.sin(oyaw)
+        # 每个地图像素中心 → map 系世界坐标（图像行 0 在顶，flip 到 y 向上）
+        cc, rr = np.meshgrid(np.arange(W), np.arange(H))
+        mx = (cc + 0.5) * res
+        my = ((H - 1 - rr) + 0.5) * res
+        wx = ox + c * mx - s * my
+        wy = oy + s * mx + c * my
+        gx = np.floor(wx / RES + 0.5).astype(int) + CENTER
+        gy = np.floor(wy / RES + 0.5).astype(int) + CENTER
+        inside = (gx >= 0) & (gx < SIZE) & (gy >= 0) & (gy < SIZE)
+        grid = np.zeros((SIZE, SIZE), dtype=np.int16)
+        covered = np.zeros((SIZE, SIZE), dtype=np.int16)
+        nfree = np.zeros((SIZE, SIZE), dtype=np.int16)
+        np.add.at(covered, (gy[inside], gx[inside]), 1)
+        m_free = free & inside
+        np.add.at(nfree, (gy[m_free], gx[m_free]), 1)
+        # 一个 0.1 m 格覆盖 ≥75% 地图空闲像素才算空闲（边界/未知侧保持未知）
+        grid[(covered > 0) & (nfree * 4 >= covered * 3)] = -20
+        # 任何障碍像素覆盖的格必为障碍（0.05 m 薄的墙重采样到 0.1 m 不会丢）
+        m_occ = occupied & inside
+        grid[gy[m_occ], gx[m_occ]] = 40
+        self.grid = grid
+        # ICP 参考点：直接用原图障碍像素世界坐标（保持原始间隔，别用 0.1 m 粗格）
+        w_occ = np.column_stack((wx[occupied], wy[occupied]))
+        if len(w_occ) > 20000:
+            pick = np.linspace(0, len(w_occ) - 1, 20000).astype(int)
+            w_occ = w_occ[pick]
+        if len(w_occ) >= 8:
+            self.reference = cKDTree(w_occ)
+            _, neighbors = self.reference.query(w_occ, k=min(7, len(w_occ)))
+            groups = w_occ[neighbors]
+            groups = groups - groups.mean(axis=1, keepdims=True)
+            _, axes = np.linalg.eigh(groups.transpose(0, 2, 1) @ groups)
+            self.normals = axes[:, :, 0]
+        else:
+            self.reference = None
+            self.normals = None
+        self.static = True
+        self.map_meta = meta
+        meta.update({"cells_obs": int(np.count_nonzero(grid > 0)),
+                     "cells_free": int(np.count_nonzero(grid < 0)),
+                     "map_pixels": int(np.count_nonzero(occupied))})
+        self.pose = (np.array([0.0, 0.0, 0.0]) if init_pose is None
+                     else np.asarray(init_pose, dtype=float).copy())
+        self.key_pose = self.pose.copy()
+        self._need_locate = bool(init_pose is None and auto_locate)
+        self.route_cells = []
+        self.frames = 0
+        self.trail = []
+        self.status = "已加载地图，等待首帧定位" if self._need_locate else "已加载地图，等待扫描"
+        return meta
+
+    def _global_locate(self, pts):
+        """首帧全局粗定位：空闲区 0.4 m × 15° 网格搜索，返回最佳 (x, y, yaw)；失败 None。"""
+        free = self.grid < 0
+        sub = pts[::max(1, len(pts) // 64)][:64]
+        if len(sub) < 12 or not free.any() or self.reference is None:
+            return None
+        yy, xx = np.nonzero(free[::4, ::4])
+        if not len(xx):
+            return None
+        cx = (xx * 4 - CENTER) * RES
+        cy = (yy * 4 - CENTER) * RES
+        cand = np.column_stack((cx, cy))
+        best_score, best_pose = -1.0, None
+        for yaw in np.linspace(-np.pi, np.pi, 24, endpoint=False):
+            rot = sub @ rotation(yaw)
+            q = (rot[None, :, :] + cand[:, None, :]).reshape(-1, 2)
+            dist, _ = self.reference.query(q)
+            score = np.exp(-(dist / 0.15) ** 2).reshape(len(cand), len(sub)).sum(axis=1)
+            k = int(np.argmax(score))
+            if score[k] > best_score:
+                best_score = float(score[k])
+                best_pose = np.array([cx[k], cy[k], yaw])
+        if best_score < 0.15 * len(sub):
+            return None
+        return best_pose
 
     # ---------------------------------------------------------------- 定位 + 建图
     def update(self, raw):
@@ -88,13 +305,21 @@ class Mapper:
         pose = self.pose.copy()
         residual = float("nan")
         iters = 0
+        locating = bool(self.static and self._need_locate)
+        if locating:
+            cand = self._global_locate(pts)
+            if cand is not None:
+                pose = cand
         if self.reference is not None:
             for iters in range(1, 15):
                 aligned = pts @ rotation(pose[2]) + pose[:2]
                 dist, idx = self.reference.query(aligned)
                 keep = dist < min(0.55, max(0.10, np.quantile(dist, 0.83)))
                 if keep.sum() < max(24, 0.48 * len(pts)):
-                    self.status = "扫描匹配失败（内点 %d/%d），定位暂停" % (keep.sum(), len(pts))
+                    self.status = ((("地图定位中（首帧内点 %d/%d），下一帧重试"
+                                     % (keep.sum(), len(pts))) if locating else
+                                    ("扫描匹配失败（内点 %d/%d），定位暂停"
+                                     % (keep.sum(), len(pts)))))
                     info["iters"], info["matched"] = iters, int(keep.sum())
                     info["ms"] = (time.perf_counter() - t0) * 1e3
                     return info
@@ -106,7 +331,8 @@ class Mapper:
                 residual_vec = ((b - a) * normals).sum(axis=1)
                 change, _, rank, _ = np.linalg.lstsq(jacobian, residual_vec, rcond=1e-3)
                 if rank < 3:
-                    self.status = "扫描特征不足（退化），定位暂停"
+                    self.status = ("地图定位中（特征不足），下一帧重试" if locating
+                                   else "扫描特征不足（退化），定位暂停")
                     info["iters"], info["matched"] = iters, int(keep.sum())
                     info["ms"] = (time.perf_counter() - t0) * 1e3
                     return info
@@ -117,11 +343,19 @@ class Mapper:
                 info["matched"] = int(keep.sum())
                 if abs(angle) < 0.0003 and np.linalg.norm(change[:2]) < 0.002:
                     break
-            if np.median(dist) > 0.2 or np.linalg.norm(pose[:2] - self.pose[:2]) > 0.65:
-                self.status = "位姿跳变，定位暂停"
+            med = float(np.median(dist))
+            moved = float(np.linalg.norm(pose[:2] - self.pose[:2]))
+            if med > 0.2 or (not locating and moved > 0.65):
+                if locating:
+                    # 首帧自动定位没对好：不写位姿，下一帧换扫描再试
+                    self.status = "地图定位中（粗定位未收敛，下一帧重试）"
+                else:
+                    self.status = "位姿跳变（%.2f m），定位暂停" % moved
                 info["iters"], info["res"] = iters, residual
                 info["ms"] = (time.perf_counter() - t0) * 1e3
                 return info
+            if locating:
+                self._need_locate = False
 
         origin = cell(pose[:2])
         if np.any((origin < 1) | (origin >= SIZE - 1)):
@@ -137,36 +371,39 @@ class Mapper:
         self.pose = pose
 
         endpoints = pts @ rotation(pose[2]) + pose[:2]
-        if (self.reference is None or np.linalg.norm(pose[:2] - self.key_pose[:2]) > 0.35
-                or abs(pose[2] - self.key_pose[2]) > 0.16):
-            self.reference = cKDTree(endpoints)
-            _, neighbors = self.reference.query(endpoints, k=min(7, len(endpoints)))
-            groups = endpoints[neighbors]
-            groups -= groups.mean(axis=1, keepdims=True)
-            _, axes = np.linalg.eigh(groups.transpose(0, 2, 1) @ groups)
-            self.normals = axes[:, :, 0]
-            self.key_pose = pose.copy()
+        if not self.static:
+            # 在线建图：关键帧更新参考 + 射线写栅格
+            if (self.reference is None or np.linalg.norm(pose[:2] - self.key_pose[:2]) > 0.35
+                    or abs(pose[2] - self.key_pose[2]) > 0.16):
+                self.reference = cKDTree(endpoints)
+                _, neighbors = self.reference.query(endpoints, k=min(7, len(endpoints)))
+                groups = endpoints[neighbors]
+                groups -= groups.mean(axis=1, keepdims=True)
+                _, axes = np.linalg.eigh(groups.transpose(0, 2, 1) @ groups)
+                self.normals = axes[:, :, 0]
+                self.key_pose = pose.copy()
 
-        end = cell(endpoints)
-        offsets = end - origin
-        steps = max(1, int(np.abs(offsets).max()))
-        fraction = np.arange(steps) / steps
-        x = origin[0] + np.rint(offsets[:, 0, None] * fraction).astype(int)
-        y = origin[1] + np.rint(offsets[:, 1, None] * fraction).astype(int)
-        if np.any((end < 0) | (end >= SIZE)):
-            inside = (x >= 0) & (x < SIZE) & (y >= 0) & (y < SIZE)
-            x, y = x[inside], y[inside]
-        self.grid[y, x] = np.maximum(-30, self.grid[y, x] - 2)
-        hits = end[((end >= 0) & (end < SIZE)).all(axis=1)]
-        hx, hy = hits.T
-        self.grid[hy, hx] = np.minimum(40, self.grid[hy, hx] + 8)
+            end = cell(endpoints)
+            offsets = end - origin
+            steps = max(1, int(np.abs(offsets).max()))
+            fraction = np.arange(steps) / steps
+            x = origin[0] + np.rint(offsets[:, 0, None] * fraction).astype(int)
+            y = origin[1] + np.rint(offsets[:, 1, None] * fraction).astype(int)
+            if np.any((end < 0) | (end >= SIZE)):
+                inside = (x >= 0) & (x < SIZE) & (y >= 0) & (y < SIZE)
+                x, y = x[inside], y[inside]
+            self.grid[y, x] = np.maximum(-30, self.grid[y, x] - 2)
+            hits = end[((end >= 0) & (end < SIZE)).all(axis=1)]
+            hx, hy = hits.T
+            self.grid[hy, hx] = np.minimum(40, self.grid[hy, hx] + 8)
 
         self.frames += 1
         if not self.trail or np.linalg.norm(self.trail[-1] - pose[:2]) > 0.08:
             self.trail.append(pose[:2].copy())
             if len(self.trail) > 4000:
                 self.trail.pop(0)
-        self.status = "定位中 · %d 束 / 匹配 %d" % (len(pts), info["matched"])
+        self.status = ("定位中(静态地图) · %d 束 / 匹配 %d" if self.static
+                       else "定位中 · %d 束 / 匹配 %d") % (len(pts), info["matched"])
         info["ok"] = True
         info["ms"] = (time.perf_counter() - t0) * 1e3
         return info
@@ -178,6 +415,8 @@ class Mapper:
             "cells_obs": int(np.count_nonzero(self.grid > 0)),
             "cells_free": int(np.count_nonzero(self.grid < 0)),
             "cells": int(SIZE * SIZE),
+            "map_static": bool(self.static),
+            "map_name": (self.map_meta or {}).get("name") if self.static else None,
         }
 
     # ---------------------------------------------------------------- 规划

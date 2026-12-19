@@ -5,6 +5,10 @@
 #   ./start.sh                 自检 → 生成配置 → 探测雷达 → 启可视化 → 前台跑哨兵
 #   ./start.sh --no-lidar      不接雷达（等价功能6：只跑视觉）
 #   ./start.sh --lidar-ip 192.168.1.12   跳过广播发现，直连指定雷达
+#   ./start.sh --map maps/my_map.yaml    使用预建栅格地图（ROS map_server 的 .yaml/.pgm；
+#                                        默认 maps/my_map.yaml；静态地图定位/导航，不再在线建图）
+#   ./start.sh --map-pose 3.4,0.6,0      地图系初始位姿 x,y,yaw_deg（不填=首帧自动全局定位）
+#   ./start.sh --no-map                  不用预建地图，回到在线建图（功能7 原行为）
 #   ./start.sh --clearance 0.35          规划净空半径（米）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
 #   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
@@ -76,6 +80,10 @@ NAV_PORT=9877
 USE_NAV_SEND=1
 NAV_MAX_VX=0.8
 NAV_MAX_WZ=1.5
+# 预建地图（静态地图：只定位不建图；默认用 07 目录下的 maps/my_map.yaml）
+USE_MAP=1
+MAP_FILE="$DIR/maps/my_map.yaml"
+MAP_POSE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -114,6 +122,15 @@ while [ $# -gt 0 ]; do
     --clearance)
       [ $# -ge 2 ] || { echo "[错误] $1 需要净空半径（米）"; exit 2; }
       LIDAR_ARGS+=(--clearance "$2"); CLEARANCE="$2"; shift 2; continue ;;
+    --map)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要地图路径（如 maps/my_map.yaml 或 .pgm）"; exit 2; }
+      MAP_FILE="$2"; USE_MAP=1; shift 2; continue ;;
+    --map=*)      MAP_FILE="${1#*=}"; USE_MAP=1 ;;
+    --no-map)     USE_MAP=0 ;;
+    --map-pose)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要 x,y,yaw_deg（如 3.4,0.6,0）"; exit 2; }
+      MAP_POSE="$2"; shift 2; continue ;;
+    --map-pose=*) MAP_POSE="${1#*=}" ;;
     --goal-port)
       [ $# -ge 2 ] || { echo "[错误] $1 需要端口号（0=关闭）"; exit 2; }
       LIDAR_ARGS+=(--goal-port "$2"); GOAL_PORT="$2"; shift 2; continue ;;
@@ -132,7 +149,7 @@ while [ $# -gt 0 ]; do
     --no-camera)   USE_CAMERA=0 ;;
     --no-serial)   USE_SERIAL=0 ;;
     --check)       CHECK_ONLY=1 ;;
-    -h|--help)     sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)     sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)             EXTRA+=("$1") ;;
   esac
   shift
@@ -387,6 +404,15 @@ if [ "$USE_LIDAR" -eq 1 ]; then
     warn "  雷达默认 192.168.1.1 网段，本机有线网卡要设在同网段（示例 192.168.1.50/24）"
     warn "  确认没有 Livox Viewer / 其它驱动占着 56000/56101/56301"
   fi
+  if [ "$USE_MAP" -eq 1 ]; then
+    if [ -f "$MAP_FILE" ] || [ -f "$ROOT/$MAP_FILE" ]; then
+      info "预建地图：${MAP_FILE}${MAP_POSE:+（初值 $MAP_POSE）} → 静态地图定位（goal 用该 yaml 的 map 坐标系）"
+    else
+      warn "预建地图不存在：$MAP_FILE → 退回在线建图（找不到就检查路径或加 --no-map）"
+    fi
+  else
+    info "地图：在线建图（--no-map）"
+  fi
   [ "$GOAL_PORT" -gt 0 ] && info "目的地：3D!map 双击地面，或 echo '{\"x\":1.5,\"y\":0}' | nc -u -w0 127.0.0.1 $GOAL_PORT"
   [ "$GOAL_PORT" -gt 0 ] && info "手动点动：echo '{\"vx\":0.25,\"wz\":0,\"ttl_ms\":400}' | nc -u -w0 127.0.0.1 $GOAL_PORT（停发即停，ttl 上限 3 s）"
   [ "$GOAL_PORT" -gt 0 ] && info "定点移动：/usr/bin/python3 ${DIR#$ROOT/}/go.py 1.5 -0.4（--tour 走多点，--stop 停车）"
@@ -411,6 +437,18 @@ if [ "$USE_FOXGLOVE" -eq 1 ]; then
     LIDAR_ARGS+=(--lidar)
   else
     LIDAR_ARGS+=(--no-lidar)
+  fi
+  # 预建地图：加载后只做静态地图定位/导航（不写栅格）；找不到文件则跳过退回在线建图
+  if [ "$USE_MAP" -eq 1 ]; then
+    MAP_PATH="$MAP_FILE"
+    case "$MAP_PATH" in
+      /*) ;;
+      *)  if [ -f "$ROOT/$MAP_PATH" ]; then MAP_PATH="$ROOT/$MAP_PATH"; else MAP_PATH="$DIR/$MAP_PATH"; fi ;;
+    esac
+    if [ -f "$MAP_PATH" ]; then
+      LIDAR_ARGS+=(--map "$MAP_PATH")
+      [ -n "$MAP_POSE" ] && LIDAR_ARGS+=(--map-pose "$MAP_POSE")
+    fi
   fi
   # 导航下发参数只给可视化服务：它把 vx/w 发给 C++，由 C++ 写串口
   LIDAR_ARGS+=(--nav-port "$NAV_PORT" --nav-max-vx "$NAV_MAX_VX" --nav-max-wz "$NAV_MAX_WZ")
