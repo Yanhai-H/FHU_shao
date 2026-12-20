@@ -122,6 +122,18 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
 .imgbox img { display:block; width:100%; height:auto; max-height:520px; object-fit:contain; }
 .imglabel { position:absolute; left:0; right:0; top:0; padding:3px 8px; font-size:11px; color:#d9e5ee;
   background:linear-gradient(rgba(0,0,0,.72), rgba(0,0,0,0)); pointer-events:none; }
+
+.mapstatus { font-size:12px; line-height:1.75; color:var(--dim); background:#0f1519;
+  border:1px solid var(--line); border-radius:6px; padding:6px 9px; margin:6px 0; white-space:pre-wrap; word-break:break-all; }
+.mapstatus b { color:var(--txt); }
+.maptools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.maptools label { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--dim); }
+.maptools input, .maptools select { background:#0e1418; color:var(--txt); border:1px solid var(--line);
+  border-radius:6px; padding:4px 7px; font:inherit; font-size:12px; }
+#mapDir { min-width:280px; }
+#mapPose { width:150px; }
+#btnMapClear { border-color:#6b2b2b; color:#ff9b9b; }
+#btnMapClear:hover { border-color:#a33; }
 </style>
 </head>
 </head>
@@ -143,6 +155,22 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
   <div class="card" id="cfgCard">
     <h2>当前使用的配置文件</h2>
     <div id="cfgInfo" class="cfg"><span class="muted">等待 /tuning/state …</span></div>
+  </div>
+
+  <div class="card" id="mapCard">
+    <h2>地图管理（预建地图导入 / 更改地图文件夹 / 运行时清除地图）</h2>
+    <div class="gnote">导入预建地图（ROS map_server 的 .yaml/.pgm）后切换为静态地图定位：不写栅格、每帧对地图 ICP，goal 坐标用该地图坐标系；初始位姿留空=首帧自动全局定位（对称走廊建议填 x,y,yaw_deg）。「清除地图」清空栅格/参考点/位姿/目标并回到在线建图模式（不影响哨兵视觉与串口）。改动实时生效，无需重启进程。</div>
+    <div class="mapstatus" id="mapStatus">等待 /tuning/state …</div>
+    <div class="maptools">
+      <label>地图文件夹 <input id="mapDir" placeholder="如 New_Start/13.1_sentry_usbmax/maps" spellcheck="false"></label>
+      <button id="btnMapDir">应用文件夹并刷新</button>
+      <button id="btnMapRefresh">刷新列表</button>
+      <label>地图文件 <select id="mapSelect"></select></label>
+      <label>初始位姿 <input id="mapPose" placeholder="x,y,yaw_deg（空=自动定位）" spellcheck="false"></label>
+      <button id="btnMapLoad" class="primary">导入所选地图</button>
+      <button id="btnMapClear">清除地图（回到在线建图）</button>
+    </div>
+    <div id="mapErr" class="fwarn" hidden></div>
   </div>
 
   <div class="card imgcard" id="imgCard">
@@ -626,6 +654,7 @@ const state = {
   ws: null, want: true,
   channels: {}, topicToChannel: {}, subIdToTopic: {}, topicToSub: {}, nextSub: 1, subscribed: new Set(),
   raw: null, rawAt: 0,
+  map: null,
   showRaw: false, showBin: false, imgRawAt: 0, imgBinAt: 0,
   rawRate: [], binRate: [], yoloRate: [],
   ctl: {}, yaml: {}, config: {}, startup: {}, ctlPath: "", startupPath: "",
@@ -1579,6 +1608,95 @@ function applyPreset(p) {
 }
 
 // ---------------------------------------------------------------------------
+// 地图管理（预建地图导入 / 文件夹位置 / 运行时清除）
+// ---------------------------------------------------------------------------
+function sendMapCmd(payload, note) {
+  if (!state.ws || state.ws.readyState !== 1) {
+    addLog((note || "地图操作") + "（未连接，未发送）", payload, false);
+    return;
+  }
+  state.ws.send(JSON.stringify({ op: "publish", topic: "/map/control", data: payload }));
+  addLog(note || "地图操作", payload, true);
+}
+function renderMap() {
+  const m = state.map || {};
+  const st = $("mapStatus");
+  if (st) {
+    let html;
+    if (!m.available) {
+      html = "雷达/地图未启用（" + esc(m.msg || "等待服务端地图状态…") + "）";
+    } else {
+      const mode = m.static ? "静态地图定位" : "在线建图";
+      const files = Array.isArray(m.maps) ? m.maps : [];
+      const lines = [
+        "模式：<b>" + mode + "</b> · 状态：<b>" + esc(m.state || "--") + "</b>" +
+          " · 障碍 <b>" + (isNum(m.cells_obs) ? m.cells_obs : "--") + "</b> 格 / 空闲 <b>" +
+          (isNum(m.cells_free) ? m.cells_free : "--") + "</b> 格",
+        "当前地图：<b>" + (m.file ? esc(m.file) : "（无，在线建图）") + "</b>" +
+          (m.static ? " · origin=(" + (m.origin || []).join(", ") + ") · 分辨率 " + fmt2(m.resolution) + " m" : "") +
+          " · 位姿 (" + (m.pose || []).map((v) => fmt2(v)).join(", ") + ")",
+        "地图文件夹：<b>" + esc(m.maps_dir || "--") + "</b>（" + files.length + " 个文件：" +
+          (files.length ? files.map((x) => x.name).join(", ") : "无") + "）",
+      ];
+      html = lines.join("\n");
+    }
+    if (st._html !== html) { st._html = html; st.innerHTML = html; }
+  }
+  const dir = $("mapDir");
+  if (dir && document.activeElement !== dir && !dir._edited && m.maps_dir) dir.value = m.maps_dir;
+  const sel = $("mapSelect");
+  if (sel) {
+    const files = Array.isArray(m.maps) ? m.maps : [];
+    const cur = sel.value;
+    const sig = (m.maps_dir || "") + "|" + files.map((x) => x.name).join(",");
+    if (sel._sig !== sig) {
+      sel._sig = sig;
+      sel.innerHTML = "";
+      for (const it of files) {
+        const o = document.createElement("option");
+        o.value = it.name;
+        o.textContent = it.name + (it.kind === "pgm" ? " (PGM)" : "");
+        sel.appendChild(o);
+      }
+      if (cur && files.some((x) => x.name === cur)) sel.value = cur;
+      else if (files.length) sel.value = files[0].name;
+    }
+  }
+  const err = $("mapErr");
+  if (err) {
+    const msg = m.msg || "";
+    const recent = m.msg_at && (Date.now() / 1000 - m.msg_at < 10);
+    const bad = recent && m.msg_ok === false;
+    err.hidden = !(recent && msg);
+    err.textContent = recent ? msg : "";
+    if (bad) err.style.color = "#ff9b9b"; else err.style.color = "";
+  }
+}
+function initMap() {
+  const dir = $("mapDir");
+  if (dir) dir.oninput = () => { dir._edited = true; };
+  const btnDir = $("btnMapDir");
+  if (btnDir) btnDir.onclick = () => {
+    const d = dir ? dir.value.trim() : "";
+    if (!d) { addLog("地图文件夹不能为空", { dir: d }, false); return; }
+    sendMapCmd({ action: "set_dir", dir: d }, "更改地图文件夹");
+    if (dir) dir._edited = false;
+  };
+  const btnRefresh = $("btnMapRefresh");
+  if (btnRefresh) btnRefresh.onclick = () => sendMapCmd({ action: "list" }, "刷新地图列表");
+  const btnLoad = $("btnMapLoad");
+  if (btnLoad) btnLoad.onclick = () => {
+    const sel = $("mapSelect"), pose = $("mapPose");
+    const f = sel ? sel.value : "";
+    if (!f) { addLog("请先选择地图文件", {}, false); return; }
+    sendMapCmd({ action: "load", file: f, pose: pose ? pose.value.trim() : "" }, "导入地图 " + f);
+  };
+  const btnClear = $("btnMapClear");
+  if (btnClear) btnClear.onclick = () => sendMapCmd({ action: "clear" }, "清除地图");
+  renderMap();
+}
+
+// ---------------------------------------------------------------------------
 // WebSocket（Foxglove 协议 v1）
 // ---------------------------------------------------------------------------
 function subscribeWanted() {
@@ -1630,7 +1748,9 @@ function handleTopic(topic, msg) {
     state.startup = (msg.startup && typeof msg.startup === "object") ? msg.startup : {};
     state.ctlPath = msg.path || state.ctlPath;
     state.startupPath = msg.startup_path || state.startupPath;
+    if (msg.map && typeof msg.map === "object") state.map = msg.map;
     applyState(false);
+    renderMap();
   }
 }
 function onBinary(u8) {
@@ -1838,6 +1958,7 @@ function init() {
   initKF();
   initStats();
   initImgPreview();
+  initMap();
   initPresets();
 
   $("btnConn").onclick = () => {
@@ -1866,6 +1987,7 @@ function init() {
   if (qs.get("ws")) $("wsUrl").value = qs.get("ws");
   setInterval(() => { if (state.raw) renderStats(); }, 500);
   setInterval(renderImgStats, 250);
+  setInterval(renderMap, 500);
   connect();
 }
 

@@ -52,6 +52,7 @@ DEFAULT_CONFIG = os.path.join(ROOT, "_run", "13.1_usbmax", "sentry.run.yaml")
 STATE_TOPIC = "/tuning/state"
 STATE_HZ = 4.0
 NAV_TOPICS = ("/nav/goal", "/nav/target")
+MAP_TOPICS = ("/map/control", "/map/cmd", "/map/load", "/map/clear")  # 运行时地图管理，原样交给 LIDAR
 CAMERA_TOPICS = ("/camera/tune", "/camera/usb")
 STARTUP_TOPIC = "/startup"
 BINARY_TOPIC = "/camera/binary"   # 二值化预览（BGR2GRAY + threshold，与 detector 一致）
@@ -262,6 +263,16 @@ def _patch():
     def _publish_state(self):
         try:
             self._reload_yaml()
+            try:
+                lp = fs.LIDAR[0] if isinstance(getattr(fs, "LIDAR", None), list) else None
+                map_info = lp.get_map_info(True) if lp is not None else {
+                    "available": False, "maps_dir": "", "maps": [], "static": False,
+                    "file": None, "name": None, "origin": None, "resolution": None,
+                    "pose": [0.0, 0.0, 0.0], "state": "雷达/地图未启用",
+                    "cells_obs": 0, "cells_free": 0, "msg": "", "msg_ok": True, "msg_at": 0.0,
+                }
+            except Exception as e:
+                map_info = {"available": False, "maps_dir": "", "maps": [], "msg": str(e)}
             self.hub.publish(STATE_TOPIC, {
                 "t": round(time.time(), 3),
                 "path": self.control_path,
@@ -276,6 +287,7 @@ def _patch():
                 "yaml": self._yaml_info.get("yaml", {}),
                 "startup": self._startup,
                 "startup_path": self.startup_path,
+                "map": map_info,
             })
         except Exception as e:  # 状态广播失败不能影响调参主链路
             fs.log("[tuning] 发布状态失败:", e)
@@ -286,8 +298,8 @@ def _patch():
             return
         # 先对齐磁盘，再合并 —— 避免把外部修改（tune.py / 手改）覆盖回旧值
         self._reload_from_disk(force=True)
-        if topic in NAV_TOPICS:
-            # 雷达目标点等非调参 topic：原样交给 13 的 LIDAR
+        if topic in NAV_TOPICS or topic in MAP_TOPICS:
+            # 雷达目标点 / 地图管理等非调参 topic：原样交给 13 的 LIDAR
             orig_publish(self, topic, data)
         elif topic == STARTUP_TOPIC:
             self._apply_startup(data)

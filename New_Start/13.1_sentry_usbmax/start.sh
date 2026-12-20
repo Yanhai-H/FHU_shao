@@ -13,8 +13,9 @@
 #                                      默认 0x0 = 全幅 3072x2048 ≈ 59.6fps；启动后也能在 UI 面板热切）
 #   ./start.sh --no-usb-max    不写 usb_* 参数（相机沿用当前设置，等价功能7）
 #   ./start.sh --lidar-ip 192.168.1.12   跳过广播发现，直连指定雷达
+#   ./start.sh --maps-dir DIR            地图文件夹（默认 13.1 目录下的 maps；运行中可在 tune.html 更改）
 #   ./start.sh --map maps/my_map.yaml    使用预建栅格地图（ROS map_server 的 .yaml/.pgm；
-#                                        默认 maps/my_map.yaml；静态地图定位/导航，不再在线建图）
+#                                        默认 <maps-dir>/my_map.yaml；静态地图定位/导航，不再在线建图）
 #   ./start.sh --map-pose 3.4,0.6,0      地图系初始位姿 x,y,yaw_deg（不填=首帧自动全局定位）
 #   ./start.sh --no-map                  不用预建地图，回到在线建图（功能7 原行为）
 #   ./start.sh --clearance 0.35          规划净空半径（米）
@@ -111,7 +112,9 @@ NAV_MAX_VX=0.8
 NAV_MAX_WZ=1.5
 # 预建地图（静态地图：只定位不建图；默认用 13.1 目录下的 maps/my_map.yaml）
 USE_MAP=1
+MAPS_DIR="$DIR/maps"
 MAP_FILE="$DIR/maps/my_map.yaml"
+MAP_FILE_SET=0
 MAP_POSE=""
 
 while [ $# -gt 0 ]; do
@@ -174,10 +177,14 @@ while [ $# -gt 0 ]; do
     --clearance)
       [ $# -ge 2 ] || { echo "[错误] $1 需要净空半径（米）"; exit 2; }
       LIDAR_ARGS+=(--clearance "$2"); CLEARANCE="$2"; shift 2; continue ;;
+    --maps-dir)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要地图文件夹路径"; exit 2; }
+      MAPS_DIR="$2"; shift 2; continue ;;
+    --maps-dir=*) MAPS_DIR="${1#*=}" ;;
     --map)
       [ $# -ge 2 ] || { echo "[错误] $1 需要地图路径（如 maps/my_map.yaml 或 .pgm）"; exit 2; }
-      MAP_FILE="$2"; USE_MAP=1; shift 2; continue ;;
-    --map=*)      MAP_FILE="${1#*=}"; USE_MAP=1 ;;
+      MAP_FILE="$2"; MAP_FILE_SET=1; USE_MAP=1; shift 2; continue ;;
+    --map=*)      MAP_FILE="${1#*=}"; MAP_FILE_SET=1; USE_MAP=1 ;;
     --no-map)     USE_MAP=0 ;;
     --map-pose)
       [ $# -ge 2 ] || { echo "[错误] $1 需要 x,y,yaw_deg（如 3.4,0.6,0）"; exit 2; }
@@ -201,11 +208,18 @@ while [ $# -gt 0 ]; do
     --no-camera)   USE_CAMERA=0 ;;
     --no-serial)   USE_SERIAL=0 ;;
     --check)       CHECK_ONLY=1 ;;
-    -h|--help)     sed -n '3,49p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)     sed -n '3,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)             EXTRA+=("$1") ;;
   esac
   shift
 done
+
+# 地图文件夹归一化（相对项目根 / 13.1 目录）；未显式 --map 时默认地图跟随文件夹
+case "$MAPS_DIR" in
+  /*) ;;
+  *)  if [ -d "$ROOT/$MAPS_DIR" ]; then MAPS_DIR="$ROOT/$MAPS_DIR"; else MAPS_DIR="$DIR/$MAPS_DIR"; fi ;;
+esac
+[ "$MAP_FILE_SET" -eq 0 ] && MAP_FILE="$MAPS_DIR/my_map.yaml"
 
 # 配置名归一化：允许写 demo / demo.yaml / configs/demo.yaml / 绝对路径
 case "$CFG_NAME" in
@@ -535,7 +549,7 @@ if [ "$USE_LIDAR" -eq 1 ]; then
   fi
   if [ "$USE_MAP" -eq 1 ]; then
     if [ -f "$MAP_FILE" ] || [ -f "$ROOT/$MAP_FILE" ]; then
-      info "预建地图：${MAP_FILE}${MAP_POSE:+（初值 $MAP_POSE）} → 静态地图定位（goal 用该 yaml 的 map 坐标系）"
+      info "预建地图：${MAP_FILE}${MAP_POSE:+（初值 $MAP_POSE）} → 静态地图定位（goal 用该 yaml 的 map 坐标系；地图文件夹 $MAPS_DIR）"
     else
       warn "预建地图不存在：$MAP_FILE → 退回在线建图（找不到就检查路径或加 --no-map）"
     fi
@@ -567,6 +581,8 @@ if [ "$USE_FOXGLOVE" -eq 1 ]; then
   else
     LIDAR_ARGS+=(--no-lidar)
   fi
+  # 地图文件夹传给可视化服务（运行中 tune.html 可在该目录下选地图导入，也可改文件夹）
+  LIDAR_ARGS+=(--maps-dir "$MAPS_DIR")
   # 预建地图：加载后只做静态地图定位/导航（不写栅格）；找不到文件则跳过退回在线建图
   if [ "$USE_MAP" -eq 1 ]; then
     MAP_PATH="$MAP_FILE"

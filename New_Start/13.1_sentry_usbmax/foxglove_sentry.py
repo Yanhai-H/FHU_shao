@@ -628,6 +628,25 @@ class Bridge:
             else:
                 log("雷达未启用，目标被忽略")
             return
+        # 运行时地图管理：导入预建地图 / 更改地图文件夹 / 清除地图
+        #   /map/control  {"action":"list"|"set_dir"|"load"|"clear", ...}
+        #   /map/load     {"file":"my_map.yaml","pose":"x,y,yaw_deg"}
+        #   /map/clear    {}（清除地图，回到在线建图）
+        if topic in ("/map/control", "/map/cmd", "/map/load", "/map/clear"):
+            if LIDAR[0] is None:
+                log("雷达/地图未启用，地图命令被忽略")
+                return
+            if not isinstance(data, dict):
+                log("地图命令必须是 JSON 对象:", topic)
+                return
+            cmd = dict(data)
+            if topic == "/map/load":
+                cmd.setdefault("action", "load")
+            elif topic == "/map/clear":
+                cmd = {"action": "clear"}
+            res = LIDAR[0].handle_map_command(cmd)
+            log("地图命令 %s → %s" % (topic, res.get("message", "")))
+            return
         if not isinstance(data, dict):
             log("忽略非对象 publish:", topic)
             return
@@ -897,6 +916,8 @@ def main():
                          "加载后不写栅格、只对地图 ICP 定位；空=在线建图")
     ap.add_argument("--map-pose", default="",
                     help="地图系初始位姿 x,y,yaw_deg（不填=首帧自动全局定位；对称走廊建议给定初值）")
+    ap.add_argument("--maps-dir", default="",
+                    help="地图文件夹（默认 New_Start/13.1_sentry_usbmax/maps；运行中也可在 tune.html 更改）")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
@@ -935,6 +956,7 @@ def main():
         # 状态发布才存在，客户端若在之前连上（如 go.py 定点工具），advertise 里
         # 找不到它 → 订阅不上 → "连上了却什么都收不到"。
         ("/nav/status", "", None),
+        ("/map/status", "", None),
     )
     # 功能7 的数值通道（Plot / Indicator 用，不需要 schema）
     for _t in ("/lidar/pts", "/lidar/matched", "/lidar/icp_iters", "/lidar/icp_ms",

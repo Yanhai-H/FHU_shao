@@ -92,10 +92,21 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-pj         # 不启动也不询�
 
 | 参数 | 说明 |
 |---|---|
-| （默认） | 使用 `maps/my_map.yaml`（静态地图定位/导航） |
+| （默认） | 使用 `<maps-dir>/my_map.yaml`（默认 `maps/my_map.yaml`，静态地图定位/导航） |
+| `--maps-dir DIR` | 地图文件夹（默认 `New_Start/13.1_sentry_usbmax/maps`）；未显式 `--map` 时默认加载 `<maps-dir>/my_map.yaml` |
 | `--map FILE` | 换一张地图：`.yaml` 或 `.pgm`（.pgm 会自动找同名 .yaml）；支持 ROS map_server 的 `image/resolution/origin/negate/occupied_thresh/free_thresh` |
 | `--map-pose X,Y,YAW` | 地图系初始位姿（米/度，如 `3.4,0.6,0`），不填=首帧自动全局定位 |
 | `--no-map` | 不用预建地图，恢复在线建图（地图原点=首次定位处，功能7 原行为） |
+
+**运行中地图管理（`tune.html` 顶部「地图管理」卡片，实时生效，无需重启哨兵/桥接）：**
+
+- 列出当前地图文件夹里的 `.yaml/.pgm`（同名 yaml 优先，只显示 yaml 一项）；更改「地图文件夹」→ 应用后立即重新扫描（也可 `start.sh --maps-dir DIR` 设启动目录）；
+- 选地图文件 + 可选初始位姿（留空=首帧自动全局定位）→「导入所选地图」立即切换为静态地图 ICP 定位；
+- 「清除地图（回到在线建图）」清空栅格 / ICP 参考点 / 位姿 / 目标点，切回在线建图模式（不影响哨兵视觉与串口）；
+- 操作结果与当前模式/地图文件/origin/分辨率/位姿/障碍与空闲格数显示在卡片里；等价的 WebSocket publish 接口：
+  - `/map/control`：`{"action":"list"}` / `{"action":"set_dir","dir":"..."}` / `{"action":"load","file":"my_map.yaml","pose":"3.4,0.6,0"}` / `{"action":"clear"}`（省略 action 时按 `clear`/`dir`/`file` 自动判断）
+  - `/map/load`：`{"file":"...","pose":"..."}`；`/map/clear`：`{}`
+  - 状态同时广播到 `/tuning/state` 的 `map` 字段与 `/map/status`（JSON）。
 
 行为与注意：
 
@@ -330,7 +341,7 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13.1_usbmax/control.js
 | 文件 | 作用 |
 |---|---|
 | `start.sh` | 一键启动（13 目录 / `_run/13.1_usbmax`，USB 链路检测 + 生成配置/布局 + 启桥接 + 跑哨兵）；给 `sentry_noros` 传 `--control=_run/13.1_usbmax/control.json`（与桥接写的是同一份） |
-| `tune.html` | **全参数实时调参页面**（34 项，增量 publish `/tuning`，实时状态 + `/tuning/state` 回显 + 预设 + 可选原始/二值化图像预览与原始图/YOLO 反馈帧率） |
+| `tune.html` | **全参数实时调参页面**（34 项，增量 publish `/tuning`，实时状态 + `/tuning/state` 回显 + 预设 + 可选原始/二值化图像预览与原始图/YOLO 反馈帧率 + **地图管理**（导入/更改文件夹/运行时清除）） |
 | `tune13_bridge.py` | 调参服务薄封装：复用 `foxglove_sentry.py`，补「写前重读磁盘 + `tune_schema` 校验/clamp + `/tuning/state` 4Hz 广播」；`--pj-ws-port` 另开 PlotJuggler 专用精简 WS 端（只发 `/sentry/raw`，10Hz 数值字段） |
 | `pj_connect.py` | PlotJuggler 4 适配：通过 MCP 让运行中的 PlotJuggler 连上 `ws://127.0.0.1:<pj端口>`（Foxglove Bridge）并建 5 个曲线页签；自动把流缓冲写为 999s；`--freeze/--resume` 自动点暂停流按钮（放大查看历史）；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |
 | `gen_config.py` | 生成运行配置，默认写入 `usb_throughput_limit_mbs=0 / usb_max_fps=0 / usb_pixel_format=BayerRG8 / usb_roi_width=0 / usb_roi_height=0` |
@@ -338,7 +349,7 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13.1_usbmax/control.js
 | `viewer.html` | 功能7 查看器副本 + 「相机传输 / USB 链路」调参面板 |
 | `make_layout.py` | 生成 `Youhua.json`（23 面板，新增 `Plot!cam`、`RawMessages!cam`） |
 | `Youhua.json` / `layout.json` | Foxglove 布局（Layouts → Import from file） |
-| `maps/my_map.yaml` + `maps/my_map.pgm` | 13.1 默认预建地图（ROS map_server 格式；`--map` 可换，`--no-map` 回在线建图） |
+| `maps/my_map.yaml` + `maps/my_map.pgm` | 13.1 默认预建地图（ROS map_server 格式；`--maps-dir`/`--map` 可换，tune.html 运行中可导入/清除，`--no-map` 回在线建图） |
 | `scene3d.py` `lidar_bridge.py` `livox_mid360.py` `slam2d.py` `nav_scene.py` `elec_protocol.py` `go.py` `ws_probe.py` `ws_grab.py` `debug_console.html` `lidar_selftest.py` `通信协议.md` | 功能7 原样复制（雷达/建图/导航/PnP/电控协议） |
 | `_bak_src/` | 本次改动的 C++ 源文件备份（`io/camera.*`、`io/hikrobot/*`、`src/sentry_noros.cpp`） |
 

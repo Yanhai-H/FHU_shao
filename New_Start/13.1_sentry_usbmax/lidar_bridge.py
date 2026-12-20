@@ -23,6 +23,7 @@
 import base64
 import json
 import math
+import os
 import queue
 import socket
 import threading
@@ -88,6 +89,39 @@ def subsample(points, limit):
         return points
     idx = np.linspace(0, n - 1, limit).astype(np.int64)
     return points[idx]
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+DEFAULT_MAPS_DIR = os.path.join(HERE, "maps")
+
+
+# --------------------------------------------------------------------- 地图目录/导入
+def list_map_files(maps_dir):
+    """扫描地图目录，返回可导入文件列表（.yaml/.yml 优先；无同名 yaml 的 .pgm 也算）。"""
+    out = []
+    try:
+        names = sorted(os.listdir(maps_dir))
+    except OSError:
+        return out
+    stems_with_yaml = set()
+    for name in names:
+        low = name.lower()
+        if (low.endswith(".yaml") or low.endswith(".yml")) and os.path.isfile(os.path.join(maps_dir, name)):
+            stems_with_yaml.add(os.path.splitext(name)[0].lower())
+    for name in names:
+        full = os.path.join(maps_dir, name)
+        if not os.path.isfile(full):
+            continue
+        low = name.lower()
+        if low.endswith(".yaml") or low.endswith(".yml"):
+            out.append({"name": name, "kind": "yaml", "size": os.path.getsize(full)})
+        elif low.endswith(".pgm"):
+            stem = os.path.splitext(name)[0].lower()
+            if stem in stems_with_yaml:
+                continue  # 有同名 yaml 时只列 yaml（加载时会读同名 pgm）
+            out.append({"name": name, "kind": "pgm", "size": os.path.getsize(full)})
+    return out
 
 
 # --------------------------------------------------------------------- 地图渲染
@@ -159,6 +193,14 @@ class LidarPublisher:
     def __init__(self, hub, opts):
         self.hub = hub
         self.o = opts
+        self.map_lock = threading.RLock()
+        self.maps_dir = os.path.abspath(getattr(opts, "maps_dir", "") or DEFAULT_MAPS_DIR)
+        self.map_msg = ""
+        self.map_msg_ok = True
+        self.map_msg_at = 0.0
+        self._map_files = []
+        self._map_list_at = 0.0
+        self.current_map_path = ""
         self.mapper = self._make_mapper()
         self.nav = Navigator(clearance=opts.clearance)
         self.receiver = None
@@ -188,14 +230,33 @@ class LidarPublisher:
         self.manual_seq = 0
         self._manual_timeout_logged = False
 
-    def _make_mapper(self):
+    def _resolve_map_path(self, path):
+        """把地图路径解析成绝对路径：绝对路径原样；否则依次试 地图目录 / 项目根 / 13.1目录 / cwd。"""
+        if not path:
+            return None
+        path = os.path.expanduser(str(path).strip())
+        if os.path.isabs(path):
+            return path if os.path.exists(path) else None
+        cands = [os.path.join(self.maps_dir, path),
+                 os.path.join(ROOT, path),
+                 os.path.join(HERE, path),
+                 os.path.abspath(path)]
+        for c in cands:
+            if os.path.exists(c):
+                return os.path.abspath(c)
+        return None
+
+    def _make_mapper(self, map_path=None):
         """在线建图 Mapper；若 --map 指定预建地图则加载为静态地图（不做在线建图）。"""
         m = Mapper()
-        path = getattr(self.o, "map", "") or ""
+        path = (getattr(self.o, "map", "") or "") if map_path is None else map_path
         if not path:
+            self.current_map_path = ""
             return m
+        full = self._resolve_map_path(path) or path
+        self.current_map_path = full
         init = _parse_map_pose(getattr(self.o, "map_pose", "") or "")
-        meta = m.load_map(path, init_pose=init, auto_locate=(init is None))
+        meta = m.load_map(full, init_pose=init, auto_locate=(init is None))
         print("[map] 预建地图 %s：%d×%d @ %.3f m，origin=(%.2f, %.2f, %.0f°) → "
               "障碍 %d 格 / 空闲 %d 格（原图障碍 %d px）；%s"
               % (meta["name"], meta["width"], meta["height"], meta["resolution"],
@@ -205,6 +266,169 @@ class LidarPublisher:
                  else "初始位姿 (%.2f, %.2f, %.0f°)" % (init[0], init[1], math.degrees(init[2]))),
               flush=True)
         return m
+
+    # ---------------------------------------------------------------- 运行时地图管理
+    def _set_map_msg(self, ok, msg):
+        self.map_msg = str(msg)
+        self.map_msg_ok = bool(ok)
+        self.map_msg_at = time.time()
+        print("[map] %s%s" % ("OK " if ok else "失败 ", self.map_msg), flush=True)
+
+    def _scan_maps(self, force=False):
+        now = time.monotonic()
+        if force or now - self._map_list_at >= 1.0:
+            self._map_list_at = now
+            self._map_files = list_map_files(self.maps_dir)
+        return [dict(x) for x in self._map_files]
+
+    def get_map_info(self, include_files=True):
+        """当前地图状态（给调参页 / /tuning/state / /map/status 用）。"""
+        st = self.mapper.stats()
+        meta = self.mapper.map_meta or {}
+        static = bool(getattr(self.mapper, "static", False))
+        info = {
+            "available": True,
+            "maps_dir": self.maps_dir,
+            "maps": self._scan_maps() if include_files else [],
+            "static": static,
+            "file": ((meta.get("yaml") or meta.get("pgm")) if static else None),
+            "name": meta.get("name") if static else None,
+            "origin": ([round(float(v), 3) for v in meta.get("origin", [])[:2]] if static else None),
+            "resolution": (meta.get("resolution") if static else None),
+            "pose": [round(float(v), 3) for v in self.mapper.pose],
+            "state": self.state,
+            "cells_obs": int(st["cells_obs"]),
+            "cells_free": int(st["cells_free"]),
+            "msg": self.map_msg,
+            "msg_ok": bool(self.map_msg_ok),
+            "msg_at": self.map_msg_at,
+        }
+        return info
+
+    def set_maps_dir(self, dirpath):
+        """更改地图文件夹（相对路径按 项目根 / 13.1目录 / cwd 解析）。"""
+        text = os.path.expanduser(str(dirpath or "").strip())
+        if not text:
+            self._set_map_msg(False, "地图文件夹不能为空")
+            return False
+        cands = [text] if os.path.isabs(text) else [
+            os.path.join(ROOT, text), os.path.join(HERE, text), os.path.abspath(text)]
+        found = next((os.path.abspath(c) for c in cands if os.path.isdir(c)), None)
+        if not found:
+            self._set_map_msg(False, "地图文件夹不存在: %s" % text)
+            return False
+        self.maps_dir = found
+        self._map_list_at = 0.0
+        self._map_files = list_map_files(found)
+        self._set_map_msg(True, "地图文件夹已切换为 %s（%d 个地图文件）"
+                          % (found, len(self._map_files)))
+        return True
+
+    def load_map_runtime(self, path, pose_text=""):
+        """运行时导入预建地图（.yaml/.pgm）→ 静态地图定位；失败保留当前地图。"""
+        name = str(path or "").strip()
+        if not name:
+            self._set_map_msg(False, "未指定地图文件")
+            return False
+        full = self._resolve_map_path(name)
+        if not full:
+            self._set_map_msg(False, "找不到地图文件 %s（当前目录 %s）" % (name, self.maps_dir))
+            return False
+        init = None
+        if str(pose_text or "").strip():
+            init = _parse_map_pose(pose_text)
+            if init is None:
+                self._set_map_msg(False, "初始位姿格式应为 x,y,yaw_deg，例如 3.4,0.6,0")
+                return False
+        try:
+            m = Mapper()
+            meta = m.load_map(full, init_pose=init, auto_locate=(init is None))
+        except Exception as e:
+            self._set_map_msg(False, "导入地图 %s 失败: %s" % (name, e))
+            return False
+        with self.map_lock:
+            self.mapper = m
+            self.current_map_path = full
+            self.nav.clear()
+            self.last_png_stamp = 0
+            self._last_idle_map = 0.0
+            self.state = "静态地图已加载，等待雷达"
+        self._set_map_msg(True, "已导入 %s：%d×%d @ %.3f m，障碍 %d 格 / 空闲 %d 格；%s"
+                          % (meta["name"], meta["width"], meta["height"], meta["resolution"],
+                             meta["cells_obs"], meta["cells_free"],
+                             "初始位姿 (%s)" % pose_text.strip() if init is not None
+                             else "首帧自动全局定位"))
+        self._publish_map(time.time_ns())
+        self._publish_map_status()
+        return True
+
+    def clear_map_runtime(self):
+        """运行时清除地图：清空栅格/参考点/位姿/目标，回到在线建图模式。"""
+        with self.map_lock:
+            self.mapper = Mapper()
+            self.current_map_path = ""
+            self.mapper.status = "地图已清除，等待扫描"
+            self.nav.clear()
+            self.last_png_stamp = 0
+            self._last_idle_map = 0.0
+            self.state = "等待雷达" if self.receiver is None else "建图中"
+        self._set_map_msg(True, "地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）")
+        self._publish_map(time.time_ns())
+        self._publish_map_status()
+        return True
+
+    def handle_map_command(self, data):
+        """运行时地图命令（WS publish /map/control）：
+        {"action":"list"} / {"action":"refresh"}
+        {"action":"set_dir","dir":".../maps"}
+        {"action":"load","file":"my_map.yaml","pose":"3.4,0.6,0"}
+        {"action":"clear"}
+        也支持省略 action：含 clear / dir / file 自动推断。
+        """
+        if not isinstance(data, dict):
+            self._set_map_msg(False, "地图命令必须是 JSON 对象")
+            self._publish_map_status()
+            return {"ok": False, "message": self.map_msg}
+        action = str(data.get("action") or "").strip().lower()
+        if not action:
+            if data.get("clear"):
+                action = "clear"
+            elif data.get("dir") is not None or data.get("maps_dir") is not None:
+                action = "set_dir"
+            elif data.get("file") or data.get("map") or data.get("name"):
+                action = "load"
+            else:
+                action = "list"
+        ok = True
+        if action in ("list", "refresh"):
+            self._map_files = self._scan_maps(force=True)
+            self._set_map_msg(True, "地图列表已刷新：%s（%d 个文件）"
+                              % (self.maps_dir, len(self._map_files)))
+        elif action in ("set_dir", "dir", "folder", "set_folder"):
+            path = data.get("dir") if data.get("dir") is not None else data.get("maps_dir", data.get("path", ""))
+            ok = self.set_maps_dir(path)
+            if ok and (data.get("file") or data.get("map")):
+                ok = self.load_map_runtime(data.get("file") or data.get("map"),
+                                           data.get("pose") or data.get("map_pose") or "")
+        elif action in ("load", "import", "open"):
+            f = data.get("file") or data.get("map") or data.get("name") or ""
+            ok = self.load_map_runtime(f, data.get("pose") or data.get("map_pose") or "")
+        elif action == "clear":
+            ok = self.clear_map_runtime()
+        else:
+            self._set_map_msg(False, "未知地图命令 action=%s（可用 list/set_dir/load/clear）" % action)
+            ok = False
+        self._publish_map_status()
+        return {"ok": bool(ok), "message": self.map_msg, "map": self.get_map_info(False)}
+
+    def _publish_map_status(self):
+        """把地图状态发到 /map/status（Foxglove RawMessages / Indicator 可见）。"""
+        try:
+            info = self.get_map_info(True)
+            info["stamp_ns"] = time.time_ns()
+            self.hub.publish("/map/status", info, ts_ns=info["stamp_ns"])
+        except Exception as e:
+            print("[map] 发布 /map/status 失败:", e, flush=True)
 
     # ---------------------------------------------------------------- 生命周期
     def start(self):
@@ -382,7 +606,9 @@ class LidarPublisher:
                 if frame is not None and frame["gen"] != self.generation:
                     # 设备重连：地图与位姿必须重来，否则旧栅格会被新位置"掰弯"
                     self.generation = frame["gen"]
-                    self.mapper = self._make_mapper()
+                    # 预建地图：重连后重新加载当前静态地图；在线建图/已清除：重建空地图
+                    self.mapper = (self._make_mapper(self.current_map_path)
+                                   if self.current_map_path else Mapper())
                     self.nav.clear()
                     print("[lidar] 设备代数 %d，%s" % (
                         self.generation,
@@ -417,9 +643,12 @@ class LidarPublisher:
         if len(rows):
             cells = np.column_stack(((cols - CENTER) * RES, (rows - CENTER) * RES,
                                      np.full(len(rows), 0.05)))
-            self.hub.publish("/map/cells", encode_points(subsample(cells, 6000), stamp),
-                             ts_ns=stamp, schema_name="foxglove.PointCloud",
-                             schema_obj=POINT_SCHEMA)
+            cells = subsample(cells, 6000)
+        else:
+            cells = np.empty((0, 3), dtype=np.float32)
+        self.hub.publish("/map/cells", encode_points(cells, stamp),
+                         ts_ns=stamp, schema_name="foxglove.PointCloud",
+                         schema_obj=POINT_SCHEMA)
         png = render_map_png(self.mapper, self.nav, scale=self.o.map_scale)
         if png:
             self.hub.publish("/map/image", {

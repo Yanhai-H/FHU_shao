@@ -408,6 +408,25 @@ class Mapper:
         info["ms"] = (time.perf_counter() - t0) * 1e3
         return info
 
+    def clear(self):
+        """清空地图（栅格 / ICP 参考 / 位姿 / 航迹），回到在线建图初始状态。"""
+        self.grid = np.zeros((SIZE, SIZE), dtype=np.int16)
+        self.pose = np.zeros(3)
+        self.reference = None
+        self.normals = None
+        self.key_pose = np.zeros(3)
+        self.trail = []
+        self.frames = 0
+        self.route_cells = []
+        self.static = False
+        self.map_meta = None
+        self._need_locate = False
+        self.status = "地图已清除，等待扫描"
+        self.last = {
+            "ok": False, "pts": 0, "matched": 0, "iters": 0, "res": float("nan"),
+            "dx": 0.0, "dy": 0.0, "dyaw": 0.0, "ms": 0.0,
+        }
+
     # ---------------------------------------------------------------- 统计
     def stats(self):
         return {
