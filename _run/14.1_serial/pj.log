@@ -1,0 +1,12 @@
+[pj] 流缓冲 streamingBufferValue=999 秒（已满足，不改）
+[pj] 启动 PlotJuggler: /home/feihu/.local/bin/plotjuggler4 --mcp
+[pj] PlotJuggler 已启动（pid 6168，MCP 端口 33201）
+[pj] start_stream: {"config": {"url": "ws://127.0.0.1:8767"}, "dataset_id": 1, "job_id": 1, "note": "topics appear as the source advertises them: list_topics. job_kill with this j
+[pj] 已连接数据流：[stream] Foxglove Bridge（dataset 1）← ws://127.0.0.1:8767
+[pj] 收到 /sentry/raw（98 个数值字段）
+[pj] 页签「航向角预测与跟随（yaw/pitch）」: 10/11 条曲线，缺: tg_yaw
+[pj] 页签「检测位置与预测位置」: 11/14 条曲线，缺: tg_x, tg_y, tg_z
+[pj] 页签「卡尔曼 / 距离」: 7/15 条曲线，缺: tg_x, tg_y, tg_z, tg_vx, tg_vy, tg_vz, tg_yaw, tg_r
+[pj] 页签「通信与下行 / 打弹延迟」: 15/15 条曲线
+[pj] 页签「相机与 USB」: 11/11 条曲线
+[pj] 完成。PlotJuggler 左侧 Datasets 里选 [stream] Foxglove Bridge，曲线在 /sentry/raw/<字段>；也可以自己在左边树里拖任意字段到图上

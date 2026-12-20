@@ -1,6 +1,8 @@
 [v14] 功能14.1 调参（43B 上行/29B 下行）：/tuning（含 yaml 段）、/camera/tune、/startup 写入经 tune_schema 校验；/tuning/state 以 4Hz 广播
 [v14] 通道描述：/sentry/raw=(空)，/sentry/pnp=(空)，/cam/stats=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate
 [v14] Foxglove WebSocket: ws://127.0.0.1:8765
+[v14] Foxglove WebSocket: ws://127.0.0.1:8767
+[v14] PlotJuggler 专用 WS: ws://127.0.0.1:8767（只发 /sentry/raw，PlotJuggler → Foxglove Bridge 连它）
 [v14] UDP 9870 已绑定（plot）
 [v14] UDP 9874 已绑定（raw）
 [v14] 就绪：Foxglove 打开 ws://127.0.0.1:8765
@@ -8,387 +10,34 @@
 [v14] 控制文件: /home/feihu/sp_vision_25/_run/14.1_serial/control.json（Publish 面板发 /tuning 即可热调参）
 [v14] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
 [v14] UDP 9875 已绑定（ann）
-[v14] + 客户端 127.0.0.1:53876（共 1）
-[v14]   127.0.0.1 订阅 14 路（新增 14）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw
-[v14]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
-[v14]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
-[v14] + 客户端 127.0.0.1:53880（共 2）
-[v14]   127.0.0.1 订阅 2 路（新增 2）：/sentry/raw, /tuning/state
-[v14] 统计: plot=529 img=132/132 客户端=2 通道=45 图像订阅=2
-[v14] 图像正常：已发 322 帧、界面订阅 2 路；若还是看不到，就是面板太小/被折叠，或客户端解码报错（贴这段日志）
-[v14] 统计: plot=1117 img=271/271 客户端=2 通道=45 图像订阅=2
-[v14] + 客户端 127.0.0.1:52968（共 3）
-[v14]   127.0.0.1 订阅 2 路（新增 2）：/sentry/raw, /tuning/state
-[v14] + 客户端 127.0.0.1:52984（共 4）
-[v14]   127.0.0.1 订阅 14 路（新增 14）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw
-[v14]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
-[v14]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
-[v14] 统计: plot=1703 img=409/409 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=2292 img=545/545 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=2875 img=683/683 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=3457 img=818/818 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=4039 img=955/955 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=4623 img=1092/1092 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=5202 img=1227/1226 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=5785 img=1362/1362 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=6360 img=1499/1499 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=6948 img=1634/1634 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=7530 img=1769/1769 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=8115 img=1907/1907 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=8706 img=2042/2042 客户端=4 通道=45 图像订阅=4
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 统计: plot=9275 img=2178/2178 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=9706 img=2322/2322 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=10137 img=2466/2465 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=10568 img=2609/2609 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=10999 img=2753/2753 客户端=4 通道=45 图像订阅=4
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 统计: plot=11431 img=2897/2897 客户端=4 通道=45 图像订阅=4
-[v14] 统计: plot=11862 img=3041/3041 客户端=4 通道=45 图像订阅=4
-[v14] 调参 已写入 ← /tuning [ekf_accel_var, ekf_angular_var, ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var, ekf_angular_var, ekf_meas_scale]
-[v14] 统计: plot=12294 img=3184/3184 客户端=4 通道=45 图像订阅=4
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 统计: plot=12656 img=3317/3317 客户端=4 通道=45 图像订阅=4
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 统计: plot=12981 img=3436/3435 客户端=4 通道=45 图像订阅=4
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 统计: plot=13372 img=3566/3566 客户端=4 通道=45 图像订阅=4
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 统计: plot=13762 img=3696/3696 客户端=4 通道=45 图像订阅=4
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 统计: plot=14153 img=3826/3826 客户端=4 通道=45 图像订阅=4
-[v14] + 客户端 127.0.0.1:49234（共 5）
-[v14]   127.0.0.1 订阅 1 路（新增 1）：/sentry/pnp
-[v14]   127.0.0.1 订阅 2 路（新增 1）：/sentry/raw
-[v14]   127.0.0.1 订阅 3 路（新增 1）：/sentry/mode
-[v14]   127.0.0.1 订阅 4 路（新增 1）：/sentry/camera_ok
-[v14]   127.0.0.1 订阅 5 路（新增 1）：/sentry/serial_ok
-[v14]   127.0.0.1 订阅 6 路（新增 1）：/sentry/target_lock
-[v14]   127.0.0.1 订阅 7 路（新增 1）：/sentry/cmd_fire
-[v14]   127.0.0.1 订阅 8 路（新增 1）：/sentry/pnp_dist
-[v14]   127.0.0.1 订阅 9 路（新增 1）：/sentry/pnp_gimbal_dist
-[v14]   127.0.0.1 订阅 10 路（新增 1）：/sentry/dist
-[v14]   127.0.0.1 订阅 11 路（新增 1）：/sentry/err_yaw_deg
-[v14]   127.0.0.1 订阅 12 路（新增 1）：/sentry/err_pitch_deg
-[v14]   127.0.0.1 订阅 13 路（新增 1）：/sentry/cmd_yaw_deg
-[v14]   127.0.0.1 订阅 14 路（新增 1）：/sentry/gimbal_yaw_deg
-[v14]   127.0.0.1 订阅 15 路（新增 1）：/sentry/fps
-[v14]   127.0.0.1 订阅 16 路（新增 1）：/sentry/yolo_ms
-[v14]   127.0.0.1 订阅 17 路（新增 1）：/sentry/loop_ms
-[v14]   127.0.0.1 订阅 18 路（新增 1）：/sentry/tx_age_ms
-[v14]   127.0.0.1 订阅 19 路（新增 1）：/sentry/frame_id
-[v14]   127.0.0.1 订阅 20 路（新增 1）：/sentry/tx_seq
-[v14]   127.0.0.1 订阅 21 路（新增 1）：/sentry/rx_hz
-[v14]   127.0.0.1 订阅 22 路（新增 1）：/tf
-[v14]   127.0.0.1 订阅 23 路（新增 1）：/camera/annotated
-[v14]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
-[v14]   127.0.0.1 订阅 24 路（新增 1）：/camera/raw
-[v14]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 统计: plot=14543 img=3957/3957 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 统计: plot=14934 img=4087/4087 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=15325 img=4217/4217 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [min_detect_count]
-[v14] 调参 已写入 ← /tuning [min_detect_count]
-[v14] 调参 已写入 ← /tuning [min_detect_count]
-[v14] 调参 已写入 ← /tuning [min_detect_count]
-[v14] 调参 已写入 ← /tuning [min_detect_count]
-[v14] 调参 已写入 ← /tuning [min_detect_count]
-[v14] 调参 已写入 ← /tuning [min_detect_count]
-[v14] 调参 已写入 ← /tuning [min_detect_count]
-[v14] 统计: plot=15716 img=4347/4347 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 统计: plot=16106 img=4478/4478 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=16497 img=4608/4608 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=16888 img=4738/4738 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=17279 img=4869/4868 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var, ekf_angular_var, ekf_meas_scale]
-[v14] 统计: plot=17670 img=4999/4999 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=18060 img=5129/5129 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=18451 img=5259/5259 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 统计: plot=18885 img=5382/5382 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=19351 img=5499/5499 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=19819 img=5616/5616 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 统计: plot=20286 img=5733/5733 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 统计: plot=20754 img=5850/5850 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_accel_var, ekf_angular_var, ekf_meas_scale]
-[v14] 统计: plot=21221 img=5968/5968 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=21684 img=6087/6087 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=22147 img=6208/6207 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=22613 img=6324/6324 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=23081 img=6441/6441 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=23549 img=6558/6558 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=24016 img=6675/6675 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=24484 img=6792/6792 客户端=5 通道=45 图像订阅=6
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] 统计: plot=24951 img=6909/6909 客户端=5 通道=45 图像订阅=6
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] 统计: plot=25419 img=7027/7026 客户端=5 通道=45 图像订阅=6
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] yaml 调参 已写入 ← /tuning [threshold]
-[v14] 统计: plot=25887 img=7144/7143 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 统计: plot=26354 img=7261/7261 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [(camera)]
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 统计: plot=26822 img=7378/7378 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=27288 img=7495/7495 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 统计: plot=27755 img=7613/7613 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 统计: plot=28222 img=7729/7729 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=28689 img=7846/7846 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=29154 img=7964/7964 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=29621 img=8081/8081 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=30089 img=8198/8197 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=30557 img=8315/8315 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=31023 img=8432/8431 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=31491 img=8549/8548 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=31957 img=8666/8666 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=32424 img=8783/8782 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=32892 img=8899/8899 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=33359 img=9017/9017 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=33827 img=9134/9134 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=34294 img=9251/9251 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=34762 img=9368/9367 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 统计: plot=35229 img=9485/9484 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=35697 img=9601/9601 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=36164 img=9718/9718 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=36632 img=9836/9836 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=37100 img=9953/9953 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=37567 img=10070/10069 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=38031 img=10189/10189 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=38497 img=10308/10308 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=38956 img=10427/10427 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=39418 img=10546/10545 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=39877 img=10664/10664 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=40336 img=10782/10782 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=40793 img=10902/10901 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=41245 img=11021/11021 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=41700 img=11141/11141 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=42152 img=11261/11261 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=42608 img=11381/11381 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=43061 img=11503/11503 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=43513 img=11624/11624 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=43966 img=11744/11744 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=44417 img=11864/11864 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=44874 img=11985/11985 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=45329 img=12107/12106 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=45778 img=12225/12225 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=46230 img=12345/12345 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=46686 img=12463/12463 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=47144 img=12581/12581 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=47601 img=12700/12700 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=48056 img=12819/12818 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=48516 img=12937/12936 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=48966 img=13057/13056 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=49427 img=13174/13174 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=49891 img=13292/13292 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=50357 img=13411/13410 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=50825 img=13528/13528 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=51291 img=13645/13645 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=51759 img=13761/13761 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=52226 img=13879/13879 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=52693 img=13996/13996 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=53160 img=14113/14113 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=53628 img=14230/14230 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_accel_var, ekf_angular_var, ekf_meas_scale]
-[v14] 统计: plot=54096 img=14347/14347 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_accel_var, ekf_angular_var, ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var, ekf_angular_var, ekf_meas_scale]
-[v14] 统计: plot=54563 img=14464/14464 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 统计: plot=55029 img=14581/14581 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 调参 已写入 ← /tuning [ekf_meas_scale]
-[v14] 统计: plot=55495 img=14698/14698 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_angular_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 调参 已写入 ← /tuning [ekf_accel_var]
-[v14] 统计: plot=55962 img=14814/14814 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 统计: plot=56429 img=14932/14932 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 调参 已写入 ← /tuning [yolo_conf]
-[v14] 统计: plot=56895 img=15049/15049 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 统计: plot=57363 img=15166/15166 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 统计: plot=57831 img=15283/15283 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=58296 img=15400/15400 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [shoot_gate_deg]
-[v14] 统计: plot=58763 img=15517/15517 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 统计: plot=59231 img=15635/15635 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 调参 已写入 ← /tuning [yaw_offset_deg]
-[v14] 统计: plot=59697 img=15752/15751 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 统计: plot=60165 img=15869/15869 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 统计: plot=60632 img=15986/15986 客户端=5 通道=45 图像订阅=6
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 调参 已写入 ← /tuning [delay_time]
-[v14] 统计: plot=61100 img=16104/16104 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=61568 img=16220/16220 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=62035 img=16337/16337 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=62503 img=16454/16454 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=62969 img=16572/16572 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=63435 img=16689/16689 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=63902 img=16806/16806 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=64366 img=16923/16923 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=64833 img=17040/17040 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=65301 img=17157/17157 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=65768 img=17274/17274 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=66234 img=17391/17391 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=66701 img=17508/17508 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=67168 img=17625/17625 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=67635 img=17742/17742 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=68100 img=17860/17860 客户端=5 通道=45 图像订阅=6
-[v14] 统计: plot=68567 img=17977/17977 客户端=5 通道=45 图像订阅=6
+[v14] 统计: plot=221 img=52/52 客户端=0 通道=46 图像订阅=0
+[v14] + 客户端 127.0.0.1:43638（共 1）
+[v14]   127.0.0.1 订阅 1 路（新增 1）：/sentry/raw
+[v14]   127.0.0.1 订阅 1 路（新增 1）：/sentry/raw
+[v14] 统计: plot=801 img=188/188 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=1362 img=325/325 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=1928 img=461/461 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=2495 img=598/598 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=3063 img=735/734 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=3639 img=871/871 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=4214 img=1007/1007 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=4780 img=1142/1142 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=5350 img=1279/1279 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=5925 img=1415/1415 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=6501 img=1551/1551 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=7077 img=1689/1689 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=7644 img=1825/1825 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=8220 img=1963/1962 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=8784 img=2099/2099 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=9351 img=2235/2235 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=9919 img=2374/2374 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=10482 img=2514/2514 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=11049 img=2653/2653 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=11605 img=2794/2794 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=12167 img=2932/2932 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=12729 img=3072/3072 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=13133 img=3213/3213 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=13281 img=3361/3361 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=13429 img=3509/3509 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=13577 img=3657/3657 客户端=0 通道=46 图像订阅=0
+[v14] 统计: plot=13596 img=3676/3676 客户端=0 通道=46 图像订阅=0

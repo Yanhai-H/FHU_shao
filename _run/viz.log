@@ -12,66 +12,18 @@
 [v7] 控制文件: /home/feihu/sp_vision_25/_run/control.json（Publish 面板发 /tuning 即可热调参）
 [v7] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
 [v7] UDP 9875 已绑定（ann）
-[v7] + 客户端 127.0.0.1:47556（共 1）
+[lidar] 设备代数 1，重建地图
+[v7] + 客户端 127.0.0.1:43812（共 1）
+[v7]   127.0.0.1 订阅 1 路（新增 1）：/sentry/raw
+[v7] + 客户端 127.0.0.1:43814（共 2）
 [v7]   127.0.0.1 订阅 20 路（新增 20）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw, /lidar/points, /map/cells, /map/image, /nav/scene, /nav/status, /lidar/online
 [v7]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
 [v7]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
-[v7] + 客户端 127.0.0.1:47564（共 2）
-[v7]   127.0.0.1 订阅 20 路（新增 20）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw, /lidar/points, /map/cells, /map/image, /nav/scene, /nav/status, /lidar/online
-[v7]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
-[v7]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
-[v7] + 客户端 127.0.0.1:52578（共 3）
-[v7]   127.0.0.1 订阅 1 路（新增 1）：/sentry/pnp
-[v7]   127.0.0.1 订阅 2 路（新增 1）：/nav/status
-[v7]   127.0.0.1 订阅 3 路（新增 1）：/sentry/raw
-[v7]   127.0.0.1 订阅 4 路（新增 1）：/lidar/online
-[v7]   127.0.0.1 订阅 5 路（新增 1）：/sentry/mode
-[v7]   127.0.0.1 订阅 6 路（新增 1）：/sentry/camera_ok
-[v7]   127.0.0.1 订阅 7 路（新增 1）：/sentry/serial_ok
-[v7]   127.0.0.1 订阅 8 路（新增 1）：/sentry/target_lock
-[v7]   127.0.0.1 订阅 9 路（新增 1）：/sentry/cmd_fire
-[v7]   127.0.0.1 订阅 10 路（新增 1）：/sentry/pnp_dist
-[v7]   127.0.0.1 订阅 11 路（新增 1）：/sentry/pnp_gimbal_dist
-[v7]   127.0.0.1 订阅 12 路（新增 1）：/sentry/dist
-[v7]   127.0.0.1 订阅 13 路（新增 1）：/lidar/hz
-[v7]   127.0.0.1 订阅 14 路（新增 1）：/lidar/pts
-[v7]   127.0.0.1 订阅 15 路（新增 1）：/lidar/matched
-[v7]   127.0.0.1 订阅 16 路（新增 1）：/lidar/icp_res
-[v7]   127.0.0.1 订阅 17 路（新增 1）：/slam/x
-[v7]   127.0.0.1 订阅 18 路（新增 1）：/slam/y
-[v7]   127.0.0.1 订阅 19 路（新增 1）：/slam/yaw_deg
-[v7]   127.0.0.1 订阅 20 路（新增 1）：/slam/step_m
-[v7]   127.0.0.1 订阅 21 路（新增 1）：/nav/dist_m
-[v7]   127.0.0.1 订阅 22 路（新增 1）：/nav/path_m
-[v7]   127.0.0.1 订阅 23 路（新增 1）：/nav/vx
-[v7]   127.0.0.1 订阅 24 路（新增 1）：/nav/w
-[v7]   127.0.0.1 订阅 25 路（新增 1）：/sentry/nav_vx
-[v7]   127.0.0.1 订阅 26 路（新增 1）：/sentry/nav_wz
-[v7]   127.0.0.1 订阅 27 路（新增 1）：/sentry/nav_rx_vx
-[v7]   127.0.0.1 订阅 28 路（新增 1）：/sentry/nav_rx_wz
-[v7]   127.0.0.1 订阅 29 路（新增 1）：/sentry/err_yaw_deg
-[v7]   127.0.0.1 订阅 30 路（新增 1）：/sentry/err_pitch_deg
-[v7]   127.0.0.1 订阅 31 路（新增 1）：/sentry/cmd_yaw_deg
-[v7]   127.0.0.1 订阅 32 路（新增 1）：/sentry/gimbal_yaw_deg
-[v7]   127.0.0.1 订阅 33 路（新增 1）：/sentry/fps
-[v7]   127.0.0.1 订阅 34 路（新增 1）：/sentry/yolo_ms
-[v7]   127.0.0.1 订阅 35 路（新增 1）：/sentry/loop_ms
-[v7]   127.0.0.1 订阅 36 路（新增 1）：/sentry/tx_age_ms
-[v7]   127.0.0.1 订阅 37 路（新增 1）：/sentry/frame_id
-[v7]   127.0.0.1 订阅 38 路（新增 1）：/sentry/tx_seq
-[v7]   127.0.0.1 订阅 39 路（新增 1）：/sentry/rx_hz
-[v7]   127.0.0.1 订阅 40 路（新增 1）：/tf
-[v7]   127.0.0.1 订阅 41 路（新增 1）：/camera/annotated
-[v7]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
-[v7]   127.0.0.1 订阅 42 路（新增 1）：/lidar/points
-[v7]   127.0.0.1 订阅 43 路（新增 1）：/map/cells
-[v7]   127.0.0.1 订阅 44 路（新增 1）：/nav/scene
-[v7]   127.0.0.1 订阅 45 路（新增 1）：/map/image
-[v7]   127.0.0.1 订阅 46 路（新增 1）：/camera/raw
-[v7]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
-[v7] 图像正常：已发 252 帧、界面订阅 6 路；若还是看不到，就是面板太小/被折叠，或客户端解码报错（贴这段日志）
-[v7] 统计: plot=529 img=134/134 客户端=3 通道=67 图像订阅=6
-[v7] 统计: plot=1081 img=269/269 客户端=3 通道=67 图像订阅=6
-[v7] 统计: plot=1627 img=404/404 客户端=3 通道=67 图像订阅=6
-[v7] 统计: plot=2201 img=540/540 客户端=3 通道=67 图像订阅=6
-[v7] 统计: plot=2784 img=676/676 客户端=3 通道=67 图像订阅=6
+[v7] 图像正常：已发 228 帧、界面订阅 2 路；若还是看不到，就是面板太小/被折叠，或客户端解码报错（贴这段日志）
+[v7] 统计: plot=532 img=132/132 客户端=2 通道=67 图像订阅=2
+[v7] 统计: plot=1103 img=270/270 客户端=2 通道=67 图像订阅=2
+[nav] 目标设为 (0.68, -0.01)
+[nav] 目标设为 (-0.08, -0.31)
+[nav] 目标设为 (-0.08, -0.31)
+[v7] 统计: plot=1689 img=408/408 客户端=2 通道=67 图像订阅=2
+[nav] 目标已清除

@@ -1,32 +1,3 @@
 Could not set app as handler for foxglove://
 Checking for beta autoupdate feature for deb/rpm distributions
 Found package-type: deb
-[1176790:1218/232713.649349:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232716.286038:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232716.312335:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232719.583513:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232720.040226:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232722.605345:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232723.540820:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232724.770380:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232727.886582:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/232731.684077:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176644:1218/233006.298803:ERROR:ui/compositor/compositor_animation_observer.cc:65] CompositorAnimationObserver is active for too long (168.35s) location=Button@ui/views/controls/button/button.cc:668
-[1176790:1218/233017.366743:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233021.271179:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233021.930941:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233025.106591:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233027.769954:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233030.180618:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176644:1218/233552.207994:ERROR:ui/compositor/compositor_animation_observer.cc:65] CompositorAnimationObserver is active for too long (335.504s) location=Button@ui/views/controls/button/button.cc:668
-[1176790:1218/233600.462252:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233603.782374:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233656.888548:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233659.155006:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233702.438971:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233705.533230:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233727.214351:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/233730.189516:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/234012.468558:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176790:1218/234015.650425:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100
-[1176644:1218/234702.199632:ERROR:ui/compositor/compositor_animation_observer.cc:65] CompositorAnimationObserver is active for too long (417.663s) location=Button@ui/views/controls/button/button.cc:668

@@ -1,8 +1,12 @@
-[pj] start_stream: {"config": {"url": "ws://127.0.0.1:8767"}, "dataset_id": 4, "job_id": 4, "note": "topics appear as the source advertises them: list_topics. job_kill with this j
-[pj] 已连接数据流：[stream] Foxglove Bridge (4)（dataset 4）← ws://127.0.0.1:8767
+[pj] 流缓冲 streamingBufferValue=999 秒（已满足，不改）
+[pj] 启动 PlotJuggler: /home/feihu/.local/bin/plotjuggler4 --mcp
+[pj] PlotJuggler 已启动（pid 9485，MCP 端口 41197）
+[pj] start_stream: {"config": {"url": "ws://127.0.0.1:8767"}, "dataset_id": 1, "job_id": 1, "note": "topics appear as the source advertises them: list_topics. job_kill with this j
+[pj] 已连接数据流：[stream] Foxglove Bridge（dataset 1）← ws://127.0.0.1:8767
 [pj] 收到 /sentry/raw（122 个数值字段）
-[pj] 页签「云台与瞄准」: 0/7 条曲线，缺: cmd_yaw_deg, gimbal_yaw_deg, err_yaw_deg, cmd_pitch_deg, gimbal_pitch_deg, err_pitch_deg, aim_valid
-[pj] 页签「目标与 EKF」: 5/12 条曲线，缺: target_num, target_lock, tg_dist, pnp_dist, pnp_gimbal_dist, pnp_count, tg_w
-[pj] 页签「通信与导航」: 0/11 条曲线，缺: rx_hz, fps, loop_ms, yolo_ms, tx_age_ms, nav_vx, nav_wz, nav_age_ms, bullet_speed, bullet_count, cmd_fire
-[pj] 页签「相机与 USB」: 0/11 条曲线，缺: cam_exposure_ms, cam_gain, cam_capture_fps, cam_bandwidth_mbs, cam_tp_limit, cam_fps_result, cam_fps_set, cam_usb_mbps, cam_link_mbps, cam_width, cam_height
+[pj] 页签「航向角预测与跟随（yaw/pitch）」: 11/11 条曲线
+[pj] 页签「检测位置与预测位置」: 14/14 条曲线
+[pj] 页签「卡尔曼 / 距离」: 15/15 条曲线
+[pj] 页签「通信与打弹延迟」: 17/17 条曲线
+[pj] 页签「相机与 USB」: 11/11 条曲线
 [pj] 完成。PlotJuggler 左侧 Datasets 里选 [stream] Foxglove Bridge，曲线在 /sentry/raw/<字段>；也可以自己在左边树里拖任意字段到图上

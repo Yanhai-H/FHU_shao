@@ -1,4 +1,3 @@
 Could not set app as handler for foxglove://
 Checking for beta autoupdate feature for deb/rpm distributions
 Found package-type: deb
-[1079930:1218/211628.449616:ERROR:net/socket/ssl_client_socket_impl.cc:915] handshake failed; returned -1, SSL error code 1, net_error -100

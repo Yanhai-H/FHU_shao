@@ -1,7 +1,7 @@
 {
   "yolo_conf": 0.75,
   "camera": {
-    "exposure_ms": 11.6,
+    "exposure_ms": 15.1,
     "gain": 15.8
   },
   "delay_time": 0.025,

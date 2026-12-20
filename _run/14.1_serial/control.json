@@ -1,11 +1,11 @@
 {
   "tx_rate_hz": 60,
   "camera": {
-    "exposure_ms": 21.2,
+    "exposure_ms": 24.0,
     "gain": 32.9
   },
-  "ekf_accel_var": 140.0,
-  "ekf_angular_var": 320.0,
+  "ekf_accel_var": 680.0,
+  "ekf_angular_var": 951.0,
   "ekf_meas_scale": 1.0,
   "yolo_conf": 0.77,
   "min_detect_count": 5,
@@ -14,5 +14,5 @@
   },
   "shoot_gate_deg": 13.85,
   "yaw_offset_deg": 0.0,
-  "delay_time": 0.02
+  "delay_time": 0.025
 }
