@@ -184,6 +184,7 @@ class LidarPublisher:
         self.clearance = clearance
         vm = getattr(opts, "self_margin", SELF_FILTER_MARGIN)
         self.self_margin = SELF_FILTER_MARGIN if vm is None else float(vm)
+        self.lidar_flip = getattr(opts, "lidar_flip", "yz")
         self.nav = Navigator(clearance=clearance)
         self.receiver = None
         self.stop = threading.Event()
@@ -236,12 +237,14 @@ class LidarPublisher:
             from livox_mid360 import Receiver
             self.receiver = Receiver(host=self.o.lidar_host, lidar=self.o.lidar_ip,
                                      z_min=self.o.z_min, z_max=self.o.z_max,
-                                     self_margin=self.self_margin)
+                                     self_margin=self.self_margin,
+                                     flip=self.lidar_flip)
             self.receiver.start()
             self_filter = ("关闭" if self.self_margin < 0
                            else "外廓+%.0f cm" % (self.self_margin * 100))
-            print("[lidar] 已启动探测（z 带 %.2f~%.2f m，自反射过滤 %s，净空 %.2f m）"
-                  % (self.o.z_min, self.o.z_max, self_filter, self.clearance), flush=True)
+            print("[lidar] 已启动探测（z 带 %.2f~%.2f m，坐标翻转 %s，自反射过滤 %s，净空 %.2f m）"
+                  % (self.o.z_min, self.o.z_max, self.lidar_flip or "none",
+                     self_filter, self.clearance), flush=True)
         threading.Thread(target=self._loop, name="lidar-pub", daemon=True).start()
         threading.Thread(target=self._goal_udp, name="goal-udp", daemon=True).start()
         if self.o.nav_port and self.o.nav_send:
@@ -489,7 +492,7 @@ class LidarPublisher:
             self.last_cloud_stamp = stamp
             # 与 slam2d 里同一套旋转：lidar->map 是 pts @ R(yaw) + t
             world = pts3[:, :2] @ rotation(float(self.mapper.pose[2])) + self.mapper.pose[:2]
-            cloud = np.column_stack((world, pts3[:, 2]))
+            cloud = np.column_stack((world, pts3[:, 2] + LIDAR_HEIGHT))
             cloud = subsample(cloud, self.o.cloud_max)
             self.hub.publish("/lidar/points", encode_points(cloud, stamp),
                              ts_ns=stamp, schema_name="foxglove.PointCloud",

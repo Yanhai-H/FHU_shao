@@ -48,6 +48,29 @@ XYZ = np.dtype([("xyz", "<i4", 3), ("reflectivity", "u1"), ("tag", "u1")])
 
 
 # --------------------------------------------------------------------- 点云过滤
+def convert_cloud_frame(cloud_mm, flip="yz"):
+    """设备系 int32 mm 点云 → 机器人系（x 前 / y 左 / z 上）。
+
+    本机 Mid-360S 是**倒装**（绕 x 轴 180°）：实测地板在设备系 z = +0.50 m
+    （雷达高 511.9 mm），且 y 方向左右相反。所以默认对 y、z 取反（flip="yz"）：
+        x 前不变，y 右→左，z 下→上
+    之后高度带 z ∈ [-0.25, 0.65]（雷达系，z 上）才能正确排除地面：
+    地面在 z ≈ -0.512 m（< -0.25 被滤掉），障碍物在世界高度 0.262~1.162 m 内保留。
+    flip 可写任意子集如 "y"、"z"、"xyz"；"" / "none" = 不翻转。
+    """
+    if not flip or str(flip).lower() == "none":
+        return cloud_mm
+    out = cloud_mm.copy()
+    f = str(flip).lower()
+    if "x" in f:
+        out[:, 0] = -out[:, 0]
+    if "y" in f:
+        out[:, 1] = -out[:, 1]
+    if "z" in f:
+        out[:, 2] = -out[:, 2]
+    return out
+
+
 def keep_cloud_points(cloud_mm, z_min, z_max, self_margin=SELF_FILTER_MARGIN):
     """int32 mm 点云 (N,3) → 保留掩码。
 
@@ -169,12 +192,14 @@ class Receiver(threading.Thread):
     """
 
     def __init__(self, host=None, lidar=None, z_min=-0.25, z_max=0.65,
-                 self_margin=SELF_FILTER_MARGIN):
+                 self_margin=SELF_FILTER_MARGIN, flip="yz"):
         super().__init__(daemon=True)
         self.host, self.lidar = host, lidar
         self.z_min, self.z_max = z_min, z_max
         # 车体自身反射过滤边距（米）；<0 关闭，0=仅按实测车体外廓
         self.self_margin = self_margin
+        # 倒装坐标变换（绕 x 180° → y,z 取反）；设备系 → 机器人系（x前/y左/z上）
+        self.flip = flip
         self.frames = queue.Queue(maxsize=1)
         self.stop_event = threading.Event()
         self.status = "正在探测网口"
@@ -269,7 +294,8 @@ class Receiver(threading.Thread):
                         last_valid = now
                         self.packets += 1
                         self.points_raw += len(cloud)
-                        # 只留安装高度带内的点，排除地面与天花板；同时剔除车体自身回波
+                        # 设备系倒装 → 机器人系（x前/y左/z上），再按高度带 + 车体自反射过滤
+                        cloud = convert_cloud_frame(cloud, self.flip)
                         keep = keep_cloud_points(cloud, self.z_min, self.z_max, self.self_margin)
                         kept = cloud[keep]
                         raw_in_frame += len(cloud)      # 过滤前点数，成帧时一并报出去

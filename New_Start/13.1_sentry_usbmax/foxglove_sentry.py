@@ -893,6 +893,8 @@ def main():
     ap.add_argument("--lidar-ip", default="", help="强制雷达 IP，跳过广播发现")
     ap.add_argument("--z-min", type=float, default=-0.25, help="障碍点高度下限（雷达系，米）")
     ap.add_argument("--z-max", type=float, default=0.65, help="障碍点高度上限（雷达系，米）")
+    ap.add_argument("--lidar-flip", default="yz",
+                    help="雷达倒装坐标取反轴（设备系→机器人系 x前/y左/z上）；默认 yz=绕 x 轴 180° 倒装；none=不翻转")
     ap.add_argument("--self-margin", type=float, default=0.05,
                     help="剔除车体自身反射的外扩边距 m（按实测车体外廓+边距；"
                          "0=仅外廓；<0 关闭；默认 0.05）")

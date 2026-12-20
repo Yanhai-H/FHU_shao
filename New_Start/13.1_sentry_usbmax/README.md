@@ -60,6 +60,7 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-plotjuggler # --no-pj 同义
 | `--lidar-ip IP` | 跳过广播发现，直连指定 Mid-360S IP |
 | `--lidar-host IP` | 强制本机网卡 IP（多网卡时指定，如 `192.168.1.50`） |
 | `--z-min / --z-max` | 障碍点高度带（雷达系，米；默认 `-0.25 ~ 0.65`） |
+| `--lidar-flip AXES` | 雷达倒装坐标取反轴（默认 `yz`）：设备系实测 z 向下、y 向右，翻转后 x 前/y 左/z 上；`none`=不翻转 |
 | `--self-margin M` | 车体自身反射过滤边距（米，默认 `0.05`）：按实测车体外廓 0.572×0.536 m + 边距在雷达系剔除自回波（`0`=仅外廓，`<0` 关闭） |
 | `--clearance M` | A* 规划净空半径，以**底盘中心**为圆心（米；默认 `0` = 按车体水平外接圆 `0.392 m`；小于 `0.392` 仅告警） |
 | `--maps-dir DIR` | 预建地图文件夹（默认 `New_Start/13.1_sentry_usbmax/maps`） |
@@ -180,6 +181,10 @@ layout.log / viz.log / pj.log
   周围全被挡住。`livox_mid360.keep_cloud_points` 与 `slam2d.project` 按 `robot_model`
   的实测外廓 + `--self-margin`（默认 0.05 m）剔除雷达系车体框内回波；`--self-margin`
   可调（>0.05 更狠剔除，0 仅剔除外廓内，<0 关闭）。
+- **倒装与地面**：实测雷达倒装（设备系 z 向下、y 向右，地板在设备系 z≈+0.50 m），
+  原高度带会把它当障碍，形成围住机器人的一圈点。`livox_mid360.convert_cloud_frame`
+  默认 `--lidar-flip yz` 翻成 x 前/y 左/z 上，地面 z≈-0.50 m 被 `z_min=-0.25` 滤掉；
+  3D 点云发布 z 加上雷达离地高 0.5119 m（地面=0，与机器人/路径同系）。
 
 ---
 

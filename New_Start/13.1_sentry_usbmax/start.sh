@@ -21,6 +21,7 @@
 #                                        不建图/不定位/不规划/不导航）
 #   ./start.sh --clearance 0.35          规划净空半径（米，默认按车体外接圆 0.392）
 #   ./start.sh --self-margin 0.05        车体自身反射过滤边距（米，默认 0.05；0=仅外廓；<0=关闭）
+#   ./start.sh --lidar-flip yz          雷达倒装坐标取反轴（默认 yz：绕 x 轴 180° 倒装；none=不翻转）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
 #   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
 #   ./start.sh --nav-max-vx 0.5          底盘前进速度上限（m/s，默认 0.8）
@@ -176,9 +177,14 @@ while [ $# -gt 0 ]; do
     --z-max)
       [ $# -ge 2 ] || { echo "[错误] $1 需要高度（米）"; exit 2; }
       LIDAR_ARGS+=(--z-max "$2"); Z_MAX="$2"; shift 2; continue ;;
+    --lidar-flip)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要取反轴（如 yz / z / none）"; exit 2; }
+      LIDAR_ARGS+=(--lidar-flip "$2"); shift 2; continue ;;
+    --lidar-flip=*)
+      LIDAR_ARGS+=("$1"); shift; continue ;;
     --self-margin)
       [ $# -ge 2 ] || { echo "[错误] $1 需要边距（米，如 0.05）"; exit 2; }
-      LIDAR_ARGS+=(--self-margin "$2"); SHIFT_SELF_MARGIN="$2"; shift 2; continue ;;
+      LIDAR_ARGS+=(--self-margin "$2"); shift 2; continue ;;
     --self-margin=*)
       LIDAR_ARGS+=("$1"); shift; continue ;;
     --clearance)
