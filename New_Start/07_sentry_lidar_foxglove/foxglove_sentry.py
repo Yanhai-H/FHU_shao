@@ -819,7 +819,9 @@ def main():
     ap.add_argument("--lidar-ip", default="", help="强制雷达 IP，跳过广播发现")
     ap.add_argument("--z-min", type=float, default=-0.25, help="障碍点高度下限（雷达系，米）")
     ap.add_argument("--z-max", type=float, default=0.65, help="障碍点高度上限（雷达系，米）")
-    ap.add_argument("--clearance", type=float, default=0.28, help="A* 净空半径（米）")
+    ap.add_argument("--clearance", type=float, default=0.0,
+                    help="A* 净空半径（米）；0=按车体水平外接圆半径（0.392 m，以底盘中心为圆心）；"
+                         "显式小于 0.392 会告警（窄走廊调试用）")
     ap.add_argument("--goal-port", type=int, default=9876, help="UDP 目标点端口（0=关闭）")
     ap.add_argument("--goal-host", default="127.0.0.1")
     # ---- 导航下发：速度指令发给 C++（UDP），由 C++ 转成 13 B 'S','N' 帧

@@ -34,7 +34,7 @@ New_Start/07_sentry_lidar_foxglove/start.sh --map maps/my_map.yaml --map-pose 3.
 | `--no-map` | 不用预建地图，恢复在线建图（原功能7 行为） |
 | `--lidar-host 192.168.1.50` | 本机网卡 IP（多网卡时必须指定） |
 | `--z-min -0.25` `--z-max 0.65` | 参与建图的高度带（雷达系，米）：排除地面与天花板 |
-| `--clearance 0.28` | A\* 净空半径（米），走廊窄就调小 |
+| `--clearance 0.392` | A\* 净空半径，以底盘中心为圆心（米；默认 `0`=按车体外接圆 `0.392 m`，显式更小仅告警） |
 | `--goal-port 9876` | 目标点 UDP 端口（0 = 关闭） |
 | `--nav-max-vx 0.8` | 底盘前进速度上限（m/s），视觉侧先限幅一次 |
 | `--nav-max-wz 1.5` | 底盘转向角速度上限（rad/s） |
@@ -359,7 +359,8 @@ cd New_Start/07_sentry_lidar_foxglove
 | `livox_mid360.py` | Mid-360S 发现/配置/收包；`--probe` 可用于启动前探测；无 psutil 时退回 `ip` 命令 |
 | `slam2d.py` | 关键帧点-面 ICP + 占据栅格 + A\* + 路径跟踪；`Mapper.load_map` 支持预建地图（map_server yaml/pgm）静态定位 |
 | `maps/my_map.yaml` + `maps/my_map.pgm` | 07 默认预建地图（`--map` 可换，`--no-map` 回在线建图） |
-| `nav_scene.py` | 位姿/路径/轨迹/目标 → `foxglove.SceneUpdate`（frame=map，id 固定） |
+| `robot_model.py` | 实车几何：车体 572.25×536.31×590.86 mm、雷达中心偏后 86.87 mm/离地 511.9 mm；外接圆 0.392 m |
+| `nav_scene.py` | 位姿/路径/轨迹/目标 → `foxglove.SceneUpdate`（frame=map，id 固定；车体按真实尺寸画在底盘中心，黄球标雷达中心） |
 | `lidar_bridge.py` | 发布器：点云/栅格/地图 PNG/导航场景/状态/曲线；目标点 UDP 入口 |
 | `foxglove_sentry.py` | 功能6 的桥 + 雷达集成（`--lidar/--no-lidar` 等参数） |
 | `scene3d.py` | 视觉世界系 3D（原样沿用功能6） |

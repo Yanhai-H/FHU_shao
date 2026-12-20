@@ -60,7 +60,7 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-plotjuggler # --no-pj 同义
 | `--lidar-ip IP` | 跳过广播发现，直连指定 Mid-360S IP |
 | `--lidar-host IP` | 强制本机网卡 IP（多网卡时指定，如 `192.168.1.50`） |
 | `--z-min / --z-max` | 障碍点高度带（雷达系，米；默认 `-0.25 ~ 0.65`） |
-| `--clearance M` | A* 规划净空半径（米，默认 `0.28`） |
+| `--clearance M` | A* 规划净空半径，以**底盘中心**为圆心（米；默认 `0` = 按车体水平外接圆 `0.392 m`；小于 `0.392` 仅告警） |
 | `--maps-dir DIR` | 预建地图文件夹（默认 `New_Start/13.1_sentry_usbmax/maps`） |
 | `--map FILE` | 显式指定预建地图 `.yaml` / `.pgm`；不指定时用 `<maps-dir>/my_map.yaml` |
 | `--map-pose X,Y,YAW` | 地图系初始位姿（米/度，如 `3.4,0.6,0`）；不填 = 首帧自动全局定位 |
@@ -167,6 +167,13 @@ layout.log / viz.log / pj.log
 - `--no-lidar --map ...` 也能加载并显示地图（`/map/image`、`/map/cells` 约 1.5 s 重发一次，晚连上的
   Foxglove 也能看到），但没有雷达点云就不做定位/导航（手动点动仍可用）。
 - 地图范围须落在 ±30 m 内（本图 21.2×15.15 m 没问题）。
+- **车体几何（`robot_model.py`，实测）**：车身 572.25×536.31 mm、整车高 590.86 mm；
+  雷达中心离地 511.9 mm、相对底盘中心前后 **-86.87 mm**（偏后）、左右 0。
+  `mapper.pose` 仍是雷达中心位姿；A* 起点/终点、到达判定、`/nav/dist_m` 与 3D 车体
+  统一换算到**底盘中心**（`Mapper.base_pose()`），净空默认取车体水平外接圆半径
+  `hypot(572.25/2, 536.31/2) = 0.392 m`；`nav_scene` 按真实尺寸画车体+线框，并画黄球
+  标出雷达中心；`/map/image` 画底盘中心足迹矩形+雷达点；`/nav/status` 增加
+  `base_pose` / `clearance` / `robot_size` / `lidar_offset`。
 
 ---
 
@@ -435,7 +442,8 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | `slam2d.py` | Mapper（在线建图 + 预建地图加载/静态 ICP 定位 + `scan_only` 一直扫描 + `clear`）+ A* 与路径跟踪 Navigator |
 | `lidar_bridge.py` | 雷达点云接收/建图/一直扫描/导航发布；地图目录扫描、运行时加载/切换文件夹/清除、`/map/status` 发布 |
 | `livox_mid360.py` | Livox Mid-360S 雷达发现与点云接收（UDP 56000/56101/56301） |
-| `scene3d.py` `nav_scene.py` | Foxglove 3D 场景（装甲板/瞄准/弹道；导航路径/机器人/目标） |
+| `scene3d.py` `nav_scene.py` | Foxglove 3D 场景（装甲板/瞄准/弹道；导航路径/真实尺寸车体/雷达点/目标） |
+| `robot_model.py` | 实车几何：车体 572.25×536.31×590.86 mm、雷达中心偏后 86.87 mm/离地 511.9 mm；外接圆 0.392 m |
 | `elec_protocol.py` `go.py` | 电控协议辅助 / 目的地命令行工具（`go.py x y`，支持 `--tour`、`--stop`） |
 | `ws_probe.py` `ws_grab.py` `debug_console.html` | WS 探针 / 抓包 / 调试页面 |
 | `lidar_selftest.py` | 雷达链路/建图/导航/协议自检（无硬件也能跑的部分） |

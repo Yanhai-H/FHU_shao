@@ -9,7 +9,7 @@
 #                                        默认 maps/my_map.yaml；静态地图定位/导航，不再在线建图）
 #   ./start.sh --map-pose 3.4,0.6,0      地图系初始位姿 x,y,yaw_deg（不填=首帧自动全局定位）
 #   ./start.sh --no-map                  不用预建地图，回到在线建图（功能7 原行为）
-#   ./start.sh --clearance 0.35          规划净空半径（米）
+#   ./start.sh --clearance 0.35          规划净空半径（米，默认按车体外接圆 0.392）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
 #   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
 #   ./start.sh --nav-max-vx 0.5          底盘前进速度上限（m/s，默认 0.8）
@@ -74,7 +74,7 @@ LIDAR_IP=""
 LIDAR_HOST=""
 Z_MIN=-0.25
 Z_MAX=0.65
-CLEARANCE=0.28
+CLEARANCE=0.392
 GOAL_PORT=9876
 NAV_PORT=9877
 USE_NAV_SEND=1

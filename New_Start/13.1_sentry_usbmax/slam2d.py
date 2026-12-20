@@ -26,6 +26,8 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
+from robot_model import FOOTPRINT_RADIUS, base_from_lidar
+
 SIZE = 600          # 栅格边长（格）
 RES = 0.10          # 每格 0.10 m
 CENTER = SIZE // 2  # 原点落在正中
@@ -199,6 +201,11 @@ class Mapper:
             "ok": False, "pts": 0, "matched": 0, "iters": 0, "res": float("nan"),
             "dx": 0.0, "dy": 0.0, "dyaw": 0.0, "ms": 0.0,
         }
+
+    def base_pose(self):
+        """底盘中心位姿 (x, y, yaw)：雷达安装偏移换算后的规划/到达/显示参考点。"""
+        return base_from_lidar(float(self.pose[0]), float(self.pose[1]),
+                               float(self.pose[2]), return_yaw=True)
 
     # ---------------------------------------------------------------- 预建地图导入
     def load_map(self, yaml_or_pgm, init_pose=None, auto_locate=True):
@@ -454,9 +461,14 @@ class Mapper:
 
     # ---------------------------------------------------------------- 规划
     def route(self, goal, clearance):
-        """A*：从当前位姿到 goal（米，地图系），返回 (M,2) 世界坐标路径；无路返回空数组。"""
+        """A*：从底盘中心到 goal（底盘中心，米，地图系），返回 (M,2) 世界坐标路径；无路返回空数组。
+
+        mapper.pose 是雷达中心位姿；这里按 robot_model 的安装偏移（雷达偏后 86.87 mm）
+        换到底盘中心再规划，goal 也按底盘中心理解。
+        """
         free = self.grid < 0
-        start = tuple(map(int, cell(self.pose[:2])))
+        bx, by, _ = self.base_pose()
+        start = tuple(map(int, cell((bx, by))))
         target = tuple(map(int, cell(goal)))
         if any(v < 0 or v >= SIZE for v in target) or not free[target[1], target[0]]:
             return np.empty((0, 2))
@@ -506,7 +518,9 @@ class Mapper:
 class Navigator:
     """沿路径跟踪，输出建议速度（vx m/s, w rad/s）。只算不执行——底盘由电控决定收不收。"""
 
-    def __init__(self, clearance=0.28, arrive=0.20):
+    def __init__(self, clearance=None, arrive=0.20):
+        # 净空默认取车体水平外接圆半径（以底盘中心为圆心，≈0.392 m）；显式传入 >0 则按传入值
+        clearance = FOOTPRINT_RADIUS if clearance is None or float(clearance) <= 0 else float(clearance)
         self.clearance = clearance
         self.arrive = arrive
         self.goal = None
@@ -542,7 +556,7 @@ class Navigator:
         if self.goal is None:
             self.vx = self.w = 0.0
             return False
-        pose = mapper.pose
+        pose = mapper.base_pose()          # 底盘中心（雷达中心按安装偏移换算）
         self.dist = float(np.linalg.norm(self.goal - pose[:2]))
         if self.dist < self.arrive:
             self.goal = None
@@ -578,15 +592,16 @@ class Navigator:
             return 0.0, 0.0
         need = len(self.path) < 2
         if not need:
-            nearest = float(np.min(np.linalg.norm(self.path - mapper.pose[:2], axis=1)))
-            idx = int(np.argmin(np.linalg.norm(self.path - mapper.pose[:2], axis=1)))
+            bx, by, byaw = mapper.base_pose()
+            nearest = float(np.min(np.linalg.norm(self.path - (bx, by), axis=1)))
+            idx = int(np.argmin(np.linalg.norm(self.path - (bx, by), axis=1)))
             need = (nearest > 0.35) or (idx >= 3) or (time.monotonic() - self._t_plan > min_period)
         if need:
             self.replan(mapper)
         else:
             # 不重规划也把朝向指令刷新成当前位姿的结果
-            vector = self.path[min(1, len(self.path) - 1)] - mapper.pose[:2]
-            angle = (math.atan2(vector[1], vector[0]) - mapper.pose[2] + np.pi) % (2 * np.pi) - np.pi
+            vector = self.path[min(1, len(self.path) - 1)] - (bx, by)
+            angle = (math.atan2(vector[1], vector[0]) - byaw + np.pi) % (2 * np.pi) - np.pi
             self.bearing_deg = math.degrees(angle)
             self.w = float(np.clip(2.5 * angle, -0.9, 0.9))
             self.vx = 0.55 * max(0.0, 1 - abs(angle) / 0.6)

@@ -32,6 +32,8 @@ import time
 import numpy as np
 
 from nav_scene import build as build_nav_scene
+from robot_model import (BODY_HEIGHT, BODY_LEN, BODY_WIDTH, FOOTPRINT_RADIUS,
+                         LIDAR_HEIGHT, LIDAR_X, LIDAR_Y, base_from_lidar)
 from slam2d import CENTER, RES, SIZE, Mapper, Navigator, rotation
 
 # foxglove.PointCloud 的 Field.type：1=uint8 2=int8 3=uint16 4=int16 5=uint32 6=int32 7=float32 8=float64
@@ -153,10 +155,20 @@ def render_map_png(mapper, nav, scale=2):
         cv2.circle(img, (gx, gy), 4, (60, 60, 240), 1, cv2.LINE_AA)
         cv2.drawMarker(img, (gx, gy), (60, 60, 240), cv2.MARKER_CROSS, 10, 1)
 
-    rx, ry = to_px(mapper.pose[:2])
-    heading = mapper.pose[2]
+    # 车体足迹（实测 0.57225×0.53631 m，中心在底盘中心随 yaw 旋转）+ 中心箭头
+    bx, by, heading = mapper.base_pose()
+    rx, ry = to_px((bx, by))
+    c, s = math.cos(heading), math.sin(heading)
+    corners = []
+    for lx, ly in ((BODY_LEN / 2, BODY_WIDTH / 2), (-BODY_LEN / 2, BODY_WIDTH / 2),
+                   (-BODY_LEN / 2, -BODY_WIDTH / 2), (BODY_LEN / 2, -BODY_WIDTH / 2)):
+        corners.append(to_px((bx + lx * c - ly * s, by + lx * s + ly * c)))
+    cv2.polylines(img, [np.array(corners, np.int32)], True, (230, 210, 60), 1, cv2.LINE_AA)
     tip = (int(rx + 7 * math.cos(heading)), int(ry + 7 * math.sin(heading)))
     cv2.arrowedLine(img, (rx, ry), tip, (230, 210, 60), 2, cv2.LINE_AA, tipLength=0.45)
+    # 雷达中心位置（相对底盘中心偏后 86.87 mm）：实心点
+    lrx, lry = to_px(mapper.pose[:2])
+    cv2.circle(img, (lrx, lry), 2, (0, 230, 255), -1)
 
     # 原点十字（地图系原点 = 开机时的雷达位置）
     cv2.drawMarker(img, (CENTER, CENTER), (90, 90, 90), cv2.MARKER_TILTED_CROSS, 9, 1)
@@ -202,7 +214,16 @@ class LidarPublisher:
         self._map_list_at = 0.0
         self.current_map_path = ""
         self.mapper = self._make_mapper()
-        self.nav = Navigator(clearance=opts.clearance)
+        # 净空默认取车体水平外接圆半径（底盘中心，≈0.392 m）；显式 --clearance 小于它时仅告警
+        raw_clear = float(getattr(opts, "clearance", 0.0) or 0.0)
+        clearance = FOOTPRINT_RADIUS if raw_clear <= 0 else raw_clear
+        if raw_clear > 0 and raw_clear < FOOTPRINT_RADIUS:
+            print("[nav] --clearance=%.3f 小于车体外接圆半径 %.3f m"
+                  "（车体 %.0f×%.0f mm），可能擦碰"
+                  % (raw_clear, FOOTPRINT_RADIUS, BODY_LEN * 1e3, BODY_WIDTH * 1e3),
+                  flush=True)
+        self.clearance = clearance
+        self.nav = Navigator(clearance=clearance)
         self.receiver = None
         self.stop = threading.Event()
         self.last_stamp = 0
@@ -450,7 +471,7 @@ class LidarPublisher:
                                      z_min=self.o.z_min, z_max=self.o.z_max)
             self.receiver.start()
             print("[lidar] 已启动探测（z 带 %.2f~%.2f m，净空 %.2f m）"
-                  % (self.o.z_min, self.o.z_max, self.o.clearance), flush=True)
+                  % (self.o.z_min, self.o.z_max, self.clearance), flush=True)
         threading.Thread(target=self._loop, name="lidar-pub", daemon=True).start()
         threading.Thread(target=self._goal_udp, name="goal-udp", daemon=True).start()
         if self.o.nav_port and self.o.nav_send:
@@ -798,6 +819,10 @@ class LidarPublisher:
             "cells_obs": st["cells_obs"],
             "cells_free": st["cells_free"],
             "pose": [round(float(v), 3) for v in self.mapper.pose],
+            "base_pose": [round(float(v), 3) for v in self.mapper.base_pose()],
+            "clearance": round(float(self.nav.clearance), 3),
+            "robot_size": [BODY_LEN, BODY_WIDTH, BODY_HEIGHT],
+            "lidar_offset": [LIDAR_X, LIDAR_Y, LIDAR_HEIGHT],
             "goal": None if goal is None else [round(float(goal[0]), 2), round(float(goal[1]), 2)],
             "goal_dist": (None if goal is None or not math.isfinite(self.nav.dist)
                           else round(float(self.nav.dist), 2)),
