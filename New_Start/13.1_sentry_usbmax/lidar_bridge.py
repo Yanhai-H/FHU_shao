@@ -227,7 +227,7 @@ class LidarPublisher:
         vm = getattr(opts, "self_margin", SELF_FILTER_MARGIN)
         self.self_margin = SELF_FILTER_MARGIN if vm is None else float(vm)
         self.lidar_flip = getattr(opts, "lidar_flip", "yz")
-        self.lidar_yaw = float(getattr(opts, "lidar_yaw", 90.0) or 0.0)
+        self.lidar_yaw = float(getattr(opts, "lidar_yaw", 0.0) or 0.0)
         self.nav = Navigator(clearance=clearance,
                              max_vx=getattr(opts, "nav_max_vx", 0.75),
                              max_w=getattr(opts, "nav_max_wz", 1.5))

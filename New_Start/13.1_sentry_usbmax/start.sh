@@ -22,7 +22,7 @@
 #   ./start.sh --clearance 0.35          规划净空半径（米，默认按车体外接圆 0.392）
 #   ./start.sh --self-margin 0.05        车体自身反射过滤边距（米，默认 0.05；0=仅外廓；<0=关闭）
 #   ./start.sh --lidar-flip yz          雷达倒装坐标取反轴（默认 yz：绕 x 轴 180° 倒装；none=不翻转）
-#   ./start.sh --lidar-yaw 90           翻转后绕 z 轴旋转（度，默认 90：前进却向右走时对齐车头；反向 -90，原始 0）
+#   ./start.sh --lidar-yaw 90           翻转后绕 z 轴旋转（度）；前进却向右走填 90（仍不对改 -90）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
 #   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
 #   ./start.sh --nav-max-vx 0.5          底盘前进速度上限（m/s，默认 0.8）
