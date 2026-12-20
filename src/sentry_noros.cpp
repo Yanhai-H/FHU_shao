@@ -202,6 +202,7 @@ public:
   {
     uint8_t mode = 0;   // 0 停车 1 正常 2 急停
     float vx = 0;
+    float vy = 0;   // 全向轮横移（车体左为正），旧版 Python 不传默认为 0
     float wz = 0;
     uint32_t seq = 0;
     bool ever = false;
@@ -278,6 +279,7 @@ private:
       Cmd c;
       c.mode = uint8_t(std::clamp(j.value("mode", 1), 0, 2));
       c.vx = float(j.value("vx", 0.0));
+      c.vy = float(j.value("vy", 0.0));
       c.wz = float(j.value("wz", 0.0));
       c.seq = j.value("seq", 0u);
       c.ever = true;
@@ -403,6 +405,7 @@ struct Control
   // 导航（独立的 13 B 'S','N' 帧，与 29 B 云台帧互不影响）
   bool nav_enable = true;      // false = 只收指令不下发（用来对比"发了/没发"）
   double nav_max_vx = 1.2;     // 前进速度限幅 m/s
+  double nav_max_vy = 1.2;     // 全向横移速度限幅 m/s（车体左为正）
   double nav_max_wz = 2.0;     // 转向角速度限幅 rad/s
   double nav_timeout_ms = 500; // 超时没新指令 → 发 mode=0 停车（不是继续走旧值）
   double nav_rate_hz = 20.0;   // 导航帧下发频率
@@ -412,6 +415,7 @@ struct Control
   //            → 功能5/6 不接导航，行为与改动前**逐字节一致**，不受影响
   //   "merged" 强制合并（38 B 'S','X'），即使没有导航数据也合并，导航字段填 0 停车
   //   "legacy" 强制分开发（29 B 'S','P' + 13 B 'S','N'），电控还没改时的回退开关
+  //   "omni"   全向轮合并 42 B 'S','Y'（云台 + nav_mode/vx/vy/wz）；13.2 默认
   std::string frame_mode = "auto";
 
   // 功能13.1：control.json 的 "yaml" 段覆盖项数量（只用于日志）
@@ -471,11 +475,13 @@ bool apply_control(const std::string & text, Control & c, bool log_it)
   // 导航帧参数：热改 control.json 就能限速/关掉，不需要重启
   c.nav_enable = j.value("nav_enable", c.nav_enable);
   c.nav_max_vx = std::clamp(pick(j, "nav_max_vx", c.nav_max_vx), 0.05, 3.0);
+  c.nav_max_vy = std::clamp(pick(j, "nav_max_vy", c.nav_max_vy), 0.05, 3.0);
   c.nav_max_wz = std::clamp(pick(j, "nav_max_wz", c.nav_max_wz), 0.05, 6.0);
   c.nav_timeout_ms = std::clamp(pick(j, "nav_timeout_ms", c.nav_timeout_ms), 50.0, 5000.0);
   c.nav_rate_hz = std::clamp(pick(j, "nav_rate_hz", c.nav_rate_hz), 1.0, 50.0);
   c.frame_mode = j.value("frame_mode", c.frame_mode);
-  if (c.frame_mode != "auto" && c.frame_mode != "merged" && c.frame_mode != "legacy") {
+  if (c.frame_mode != "auto" && c.frame_mode != "merged" && c.frame_mode != "legacy" &&
+      c.frame_mode != "omni") {
     tools::logger()->warn("[nav] frame_mode=\"{}\" 不认识，按 auto 处理", c.frame_mode);
     c.frame_mode = "auto";
   }
@@ -739,9 +745,17 @@ int main(int argc, char * argv[])
   //
   // auto 的判据是"本程序是否真的在管底盘"：功能5/6 不接导航（nav_port=0 或没有
   // NavLink），它们必须继续发 29 B 老帧，否则会打乱已经在跑的电控。
-  const bool merged = (ctl.frame_mode == "merged") ||
-                      (ctl.frame_mode == "auto" && nav_link && ctl.nav_enable);
-  if (merged && !gimbal) {
+  const bool omni = (ctl.frame_mode == "omni");
+  const bool merged = !omni && ((ctl.frame_mode == "merged") ||
+                                (ctl.frame_mode == "auto" && nav_link && ctl.nav_enable));
+  if (omni && !gimbal) {
+    tools::logger()->info("[nav] 帧模式=全向合并 42 B 'S','Y'（当前无串口，只记账不发）");
+  } else if (omni) {
+    tools::logger()->info(
+      "[nav] 帧模式=全向合并 42 B 'S','Y'：云台 + 导航(vx/vy/wz) 同一个包，%.0f Hz 一次 write"
+      "（电控必须已支持 'S','Y' 42B；未改前改 control.json 的 frame_mode 为 merged/legacy 回退）",
+      ctl.nav_rate_hz);
+  } else if (merged && !gimbal) {
     tools::logger()->info("[nav] 帧模式=合并 38 B 'S','X'（当前无串口，只记账不发）");
   } else if (merged) {
     tools::logger()->info(
@@ -779,6 +793,7 @@ int main(int argc, char * argv[])
   uint64_t nav_tx_seq = 0;
   int nav_mode_tx = 0;
   double nav_vx_tx = 0;
+  double nav_vy_tx = 0;
   double nav_wz_tx = 0;
   double nav_age_ms = -1;   // -1 = 从来没收到过指令
   // "收到什么" 与 "发出什么" 必须分开记：
@@ -787,6 +802,7 @@ int main(int argc, char * argv[])
   //   没有串口时两者会不一致（rx 有值、tx 全 0），这不是 bug，是本题的观测点。
   int nav_rx_mode = -1;     // -1 = 没收到过
   double nav_rx_vx = 0;
+  double nav_rx_vy = 0;
   double nav_rx_wz = 0;
   bool nav_sent = false;
   // 合并模式专用：本拍算出来的云台指令要留到 5b 段统一发，
@@ -849,7 +865,7 @@ int main(int argc, char * argv[])
     if (!got_frame) {
       // 下行独立节拍（tx_rate_hz>0）：相机没新帧也按固定 Hz 重发最近指令，
       // 节拍与相机帧率无关；串口 0.3s 内没收到合法 43B（serial_live=false）时不发。
-      if (ctl.tx_rate_hz > 0 && !merged && gimbal && last_cmd_valid &&
+      if (ctl.tx_rate_hz > 0 && !merged && !omni && gimbal && last_cmd_valid &&
           std::chrono::steady_clock::now() >= next_tx) {
         bool live = false;
         {
@@ -982,8 +998,8 @@ int main(int argc, char * argv[])
         g.pitch = g.pitch_vel = g.pitch_acc = 0.0f;
       }
 
-      if (merged) {
-        // 合并模式：本拍不发，留给 5b 段按 nav_rate_hz 统一发合并帧。
+      if (merged || omni) {
+        // 合并模式（38B 'S','X' 或 42B 'S','Y'）：本拍不发，留给 5b 段按 nav_rate_hz 统一发。
         last_cmd = g;
         last_cmd_valid = true;
         tx_sent = false;  // 半拍记账：真正发了由 5b 段置 true
@@ -1020,6 +1036,7 @@ int main(int argc, char * argv[])
       const auto rx = nav_link ? nav_link->latest() : NavLink::Cmd{};
       nav_rx_mode = rx.ever ? int(rx.mode) : -1;
       nav_rx_vx = rx.ever ? double(rx.vx) : 0.0;
+      nav_rx_vy = rx.ever ? double(rx.vy) : 0.0;
       nav_rx_wz = rx.ever ? double(rx.wz) : 0.0;
     }
     // 指令年龄 / 是否新鲜：两条分支共用同一份判定，避免两处逻辑漂移
@@ -1027,7 +1044,28 @@ int main(int argc, char * argv[])
     nav_age_ms = nav_cmd.ever ? tools::delta_time(now, nav_cmd.t) * 1e3 : -1.0;
     const bool nav_fresh = nav_cmd.ever && nav_age_ms <= ctl.nav_timeout_ms;
 
-    if (merged) {
+    if (omni) {
+      // ---- 5b-0. 全向合并模式：云台 + 导航同一个 42 B 包（'S','Y'），一次 write
+      // 偏移：27 nav_mode / 28 vx / 32 vy / 36 wz / 40..41 CRC（0..39）。
+      if (gimbal && serial_live && last_cmd_valid && now >= next_nav) {
+        next_nav = now + std::chrono::microseconds(int64_t(1e6 / std::max(1.0, ctl.nav_rate_hz)));
+        uint8_t m = (ctl.nav_enable && nav_fresh && nav_cmd.mode != 0) ? nav_cmd.mode : 0;
+        nav_vx_tx = m ? std::clamp(double(nav_cmd.vx), -ctl.nav_max_vx, ctl.nav_max_vx) : 0.0;
+        nav_vy_tx = m ? std::clamp(double(nav_cmd.vy), -ctl.nav_max_vy, ctl.nav_max_vy) : 0.0;
+        nav_wz_tx = m ? std::clamp(double(nav_cmd.wz), -ctl.nav_max_wz, ctl.nav_max_wz) : 0.0;
+        if (m == 0) nav_vy_tx = 0.0;
+        nav_mode_tx = int(m);
+        gimbal->send_combined_omni(
+          last_cmd, m, float(nav_vx_tx), float(nav_vy_tx), float(nav_wz_tx));
+        combined_seq++;
+        tx_seq++;  // 合并帧同时就是云台帧，两个计数器一起涨
+        nav_tx_seq++;
+        tx_mode = last_cmd.mode;
+        tx_ts_ms = std::chrono::duration_cast<std::chrono::milliseconds>(img_t - t0).count();
+        tx_sent = true;
+        nav_sent = true;
+      }
+    } else if (merged) {
       // ---- 5b-1. 合并模式：云台 + 导航同一个 38 B 包（'S','X'），一次 write
       //
       // 节拍统一由 nav_rate_hz 决定（默认 20 Hz），不用图像帧率：
@@ -1039,6 +1077,7 @@ int main(int argc, char * argv[])
         // 这是"关导航"，不是"关串口"。
         uint8_t m = (ctl.nav_enable && nav_fresh && nav_cmd.mode != 0) ? nav_cmd.mode : 0;
         nav_vx_tx = m ? std::clamp(double(nav_cmd.vx), -ctl.nav_max_vx, ctl.nav_max_vx) : 0.0;
+        nav_vy_tx = 0.0;   // 38 B 帧没有 vy 字段
         nav_wz_tx = m ? std::clamp(double(nav_cmd.wz), -ctl.nav_max_wz, ctl.nav_max_wz) : 0.0;
         nav_mode_tx = int(m);
         gimbal->send_combined(last_cmd, m, float(nav_vx_tx), float(nav_wz_tx));
@@ -1057,6 +1096,7 @@ int main(int argc, char * argv[])
         next_nav = now + std::chrono::microseconds(int64_t(1e6 / std::max(1.0, ctl.nav_rate_hz)));
         uint8_t m = (nav_fresh && nav_cmd.mode != 0) ? nav_cmd.mode : 0;
         nav_vx_tx = m ? std::clamp(double(nav_cmd.vx), -ctl.nav_max_vx, ctl.nav_max_vx) : 0.0;
+        nav_vy_tx = 0.0;   // 13 B 帧没有 vy 字段
         nav_wz_tx = m ? std::clamp(double(nav_cmd.wz), -ctl.nav_max_wz, ctl.nav_max_wz) : 0.0;
         nav_mode_tx = int(m);
         gimbal->send_nav(m, float(nav_vx_tx), float(nav_wz_tx));
@@ -1313,6 +1353,7 @@ int main(int argc, char * argv[])
     d["nav_sent"] = nav_sent ? 1 : 0;
     d["nav_mode"] = nav_mode_tx;          // 0 停车 / 1 正常 / 2 急停（真正发出去的）
     d["nav_vx"] = nav_vx_tx;
+    d["nav_vy"] = nav_vy_tx;
     d["nav_wz"] = nav_wz_tx;
     d["nav_age_ms"] = nav_age_ms;
     d["nav_tx_seq"] = double(nav_tx_seq);
@@ -1320,9 +1361,11 @@ int main(int argc, char * argv[])
     // 收到的原始指令（-1 = 没收到过）：排查"Python 到底发没发 / 我们到底收没收到"
     d["nav_rx_mode"] = nav_rx_mode;
     d["nav_rx_vx"] = nav_rx_vx;
+    d["nav_rx_vy"] = nav_rx_vy;
     d["nav_rx_wz"] = nav_rx_wz;
-    // 帧模式记账：merged=1 表示云台与导航合成 38 B 'S','X' 一帧发
+    // 帧模式记账：merged=1 表示 38 B 'S','X'；omni=1 表示 42 B 'S','Y'
     d["frame_merged"] = merged ? 1 : 0;
+    d["frame_omni"] = omni ? 1 : 0;
     d["combined_seq"] = double(combined_seq);
 
     d["yolo_ms"] = tools::delta_time(t_yolo1, t_yolo0) * 1e3;
@@ -1345,13 +1388,13 @@ int main(int argc, char * argv[])
       last_log = now;
       tools::logger()->info(
         "[run] mode={} serial={} cam={} fps={:.0f} yolo={:.1f}ms target={} dist={:.2f}m rev={} "
-        "tx={}{} frame={} nav={}/m{} vx={:.2f} wz={:.2f} rx=m{} {:.2f}/{:.2f} {:.0f}ms",
+        "tx={}{} frame={} nav={}/m{} vx={:.2f} vy={:.2f} wz={:.2f} rx=m{} {:.2f}/{:.2f}/{:.2f} {:.0f}ms",
         mode_i == 1 ? "AUTO_AIM" : "IDLE", serial_live ? "OK" : "SIM",
         got_frame ? "OK" : "NO-FRAME", fps, tools::delta_time(t_yolo1, t_yolo0) * 1e3,
         int(targets.size()), dist, auto_aim::tuning().revision, tx_seq, tx_sent ? "" : "(skip)",
-        merged ? "X38" : "SP29+SN13",
-        nav_tx_seq, nav_mode_tx, nav_vx_tx, nav_wz_tx,
-        nav_rx_mode, nav_rx_vx, nav_rx_wz, nav_age_ms);
+        omni ? "Y42" : (merged ? "X38" : "SP29+SN13"),
+        nav_tx_seq, nav_mode_tx, nav_vx_tx, nav_vy_tx, nav_wz_tx,
+        nav_rx_mode, nav_rx_vx, nav_rx_vy, nav_rx_wz, nav_age_ms);
     }
 
     if (want_gui) {

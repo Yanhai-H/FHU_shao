@@ -94,6 +94,31 @@ struct __attribute__((packed)) VisionNavFrame
 
 static_assert(sizeof(VisionNavFrame) == 38, "VisionNavFrame 必须是 38 字节（协议固定）");
 
+/// 全向底盘合并帧（42 字节，帧头 'S','Y'）：在 38 B 的 vx/wz 之间插入 vy。
+///
+/// 4 轮全向轮（正方形四顶点）底盘需要 (vx, vy, wz) 三自由度，才能边走边保持车体
+/// 朝向不旋转；必须新增帧头 'S','Y'（长度 38→42 变了，继续用 'S','X' 会让旧固件
+/// 永久错位）。布局：0..26 与 'S','X' 完全一致，27 nav_mode，28 vx，32 vy，36 wz，
+/// 40..41 CRC（覆盖 0..39）。
+struct __attribute__((packed)) VisionNavOmniFrame
+{
+  uint8_t head[2] = {'S', 'Y'};
+  uint8_t mode;  // 云台：0 不控制 / 1 控云台 / 2 控云台+开火
+  float yaw;
+  float yaw_vel;
+  float yaw_acc;
+  float pitch;
+  float pitch_vel;
+  float pitch_acc;
+  uint8_t nav_mode;  // 底盘：0 停车 / 1 按 vx/vy/wz 走 / 2 急停
+  float vx;          // 前进 m/s（正=车体前）
+  float vy;          // 横移 m/s（正=车体左；全向轮）
+  float wz;          // 转向 rad/s（正=左转；不旋转模式恒 0）
+  uint16_t crc16;    // CRC-16/MCRF4XX，覆盖 0..39，小端
+};
+
+static_assert(sizeof(VisionNavOmniFrame) == 42, "VisionNavOmniFrame 必须是 42 字节（协议固定）");
+
 enum class GimbalMode
 {
   IDLE,        // 空闲
@@ -147,6 +172,10 @@ public:
   /// g 里的 head/crc16 字段不参与打包（合并帧有自己的帧头和 CRC）。
   void send_combined(const VisionToGimbal & g, uint8_t nav_mode, float vx, float wz);
 
+  /// 全向底盘合并帧（42 字节，帧头 'S','Y'）：云台 + 导航(vx, vy, wz) 一次 write。
+  void send_combined_omni(
+    const VisionToGimbal & g, uint8_t nav_mode, float vx, float vy, float wz);
+
 private:
   serial::Serial serial_;
 
@@ -158,6 +187,7 @@ private:
   VisionToGimbal tx_data_;
   NavToChassis tx_nav_data_;   // 独立缓冲：导航帧与云台帧各自算 CRC，互不影响
   VisionNavFrame tx_van_data_;  // 合并帧缓冲（与上面两个互不干扰，可同时存在）
+  VisionNavOmniFrame tx_van_omni_data_;  // 全向 42 B 合并帧缓冲
 
   GimbalMode mode_ = GimbalMode::IDLE;
   GimbalState state_;
