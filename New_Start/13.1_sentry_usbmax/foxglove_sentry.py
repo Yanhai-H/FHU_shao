@@ -895,6 +895,9 @@ def main():
     ap.add_argument("--z-max", type=float, default=0.65, help="障碍点高度上限（雷达系，米）")
     ap.add_argument("--lidar-flip", default="yz",
                     help="雷达倒装坐标取反轴（设备系→机器人系 x前/y左/z上）；默认 yz=绕 x 轴 180° 倒装；none=不翻转")
+    ap.add_argument("--lidar-yaw", type=float, default=0.0,
+                    help="翻转后绕 z 轴旋转角度（度），修正雷达 x 轴与车头差 90°/180°；"
+                         "车往右走说明 x 轴指右，填 90（仍不对试 -90）")
     ap.add_argument("--self-margin", type=float, default=0.05,
                     help="剔除车体自身反射的外扩边距 m（按实测车体外廓+边距；"
                          "0=仅外廓；<0 关闭；默认 0.05）")

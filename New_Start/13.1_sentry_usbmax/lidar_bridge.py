@@ -227,6 +227,7 @@ class LidarPublisher:
         vm = getattr(opts, "self_margin", SELF_FILTER_MARGIN)
         self.self_margin = SELF_FILTER_MARGIN if vm is None else float(vm)
         self.lidar_flip = getattr(opts, "lidar_flip", "yz")
+        self.lidar_yaw = float(getattr(opts, "lidar_yaw", 0.0) or 0.0)
         self.nav = Navigator(clearance=clearance,
                              max_vx=getattr(opts, "nav_max_vx", 0.75),
                              max_w=getattr(opts, "nav_max_wz", 1.5))
@@ -476,13 +477,14 @@ class LidarPublisher:
             self.receiver = Receiver(host=self.o.lidar_host, lidar=self.o.lidar_ip,
                                      z_min=self.o.z_min, z_max=self.o.z_max,
                                      self_margin=self.self_margin,
-                                     flip=self.lidar_flip)
+                                     flip=self.lidar_flip,
+                                     yaw_deg=self.lidar_yaw)
             self.receiver.start()
             self_filter = ("关闭" if self.self_margin < 0
                            else "外廓+%.0f cm" % (self.self_margin * 100))
-            print("[lidar] 已启动探测（z 带 %.2f~%.2f m，坐标翻转 %s，自反射过滤 %s，净空 %.2f m）"
+            print("[lidar] 已启动探测（z 带 %.2f~%.2f m，坐标翻转 %s，航向旋转 %.0f°，自反射过滤 %s，净空 %.2f m）"
                   % (self.o.z_min, self.o.z_max, self.lidar_flip or "none",
-                     self_filter, self.clearance), flush=True)
+                     self.lidar_yaw, self_filter, self.clearance), flush=True)
         threading.Thread(target=self._loop, name="lidar-pub", daemon=True).start()
         threading.Thread(target=self._goal_udp, name="goal-udp", daemon=True).start()
         if self.o.nav_port and self.o.nav_send:

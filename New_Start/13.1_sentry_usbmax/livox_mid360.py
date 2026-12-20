@@ -19,6 +19,7 @@
 """
 import binascii
 import ipaddress
+import math
 import queue
 import random
 import select
@@ -48,7 +49,7 @@ XYZ = np.dtype([("xyz", "<i4", 3), ("reflectivity", "u1"), ("tag", "u1")])
 
 
 # --------------------------------------------------------------------- 点云过滤
-def convert_cloud_frame(cloud_mm, flip="yz"):
+def convert_cloud_frame(cloud_mm, flip="yz", yaw_deg=0.0):
     """设备系 int32 mm 点云 → 机器人系（x 前 / y 左 / z 上）。
 
     本机 Mid-360S 是**倒装**（绕 x 轴 180°）：实测地板在设备系 z = +0.50 m
@@ -57,17 +58,38 @@ def convert_cloud_frame(cloud_mm, flip="yz"):
     之后高度带 z ∈ [-0.25, 0.65]（雷达系，z 上）才能正确排除地面：
     地面在 z ≈ -0.512 m（< -0.25 被滤掉），障碍物在世界高度 0.262~1.162 m 内保留。
     flip 可写任意子集如 "y"、"z"、"xyz"；"" / "none" = 不翻转。
+    yaw_deg：翻转后再绕 z 轴旋转（度，+90/-90 修正雷达 x 轴与车头差 90°；默认 0）。
+    修正雷达装偏 90°：例如命令前进却实际向右，则 x 轴指向了车右侧，
+    --lidar-yaw 90 可把车头转回 +x。
     """
-    if not flip or str(flip).lower() == "none":
+    do_flip = bool(flip) and str(flip).lower() != "none"
+    yaw = float(yaw_deg or 0.0)
+    if not do_flip and abs(yaw) < 1e-9:
         return cloud_mm
-    out = cloud_mm.copy()
-    f = str(flip).lower()
-    if "x" in f:
-        out[:, 0] = -out[:, 0]
-    if "y" in f:
-        out[:, 1] = -out[:, 1]
-    if "z" in f:
-        out[:, 2] = -out[:, 2]
+    if abs(yaw) < 1e-9:
+        out = cloud_mm.copy()
+        f = str(flip).lower()
+        if "x" in f:
+            out[:, 0] = -out[:, 0]
+        if "y" in f:
+            out[:, 1] = -out[:, 1]
+        if "z" in f:
+            out[:, 2] = -out[:, 2]
+        return out
+    out = cloud_mm.astype(np.float32)
+    if do_flip:
+        f = str(flip).lower()
+        if "x" in f:
+            out[:, 0] = -out[:, 0]
+        if "y" in f:
+            out[:, 1] = -out[:, 1]
+        if "z" in f:
+            out[:, 2] = -out[:, 2]
+    a = math.radians(yaw)
+    c, sn = math.cos(a), math.sin(a)
+    x = out[:, 0].copy(); y = out[:, 1].copy()
+    out[:, 0] = x * c - y * sn
+    out[:, 1] = x * sn + y * c
     return out
 
 
@@ -192,7 +214,7 @@ class Receiver(threading.Thread):
     """
 
     def __init__(self, host=None, lidar=None, z_min=-0.25, z_max=0.65,
-                 self_margin=SELF_FILTER_MARGIN, flip="yz"):
+                 self_margin=SELF_FILTER_MARGIN, flip="yz", yaw_deg=0.0):
         super().__init__(daemon=True)
         self.host, self.lidar = host, lidar
         self.z_min, self.z_max = z_min, z_max
@@ -200,6 +222,7 @@ class Receiver(threading.Thread):
         self.self_margin = self_margin
         # 倒装坐标变换（绕 x 180° → y,z 取反）；设备系 → 机器人系（x前/y左/z上）
         self.flip = flip
+        self.yaw_deg = float(yaw_deg or 0.0)
         self.frames = queue.Queue(maxsize=1)
         self.stop_event = threading.Event()
         self.status = "正在探测网口"
@@ -300,7 +323,8 @@ class Receiver(threading.Thread):
                         stamp_ns = time.time_ns()   # ← 真实收包时刻，不做任何加工
                         if now - frame_time >= 0.12:
                             if chunks:
-                                conv = convert_cloud_frame(np.concatenate(chunks), self.flip)
+                                conv = convert_cloud_frame(np.concatenate(chunks), self.flip,
+                                                           self.yaw_deg)
                                 keep = keep_cloud_points(conv, self.z_min, self.z_max,
                                                          self.self_margin)
                                 pts3 = (conv[keep].astype(np.float32) * 0.001)
