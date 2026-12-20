@@ -184,6 +184,8 @@ class Mapper:
 
     def __init__(self):
         self.grid = np.zeros((SIZE, SIZE), dtype=np.int16)
+        self.grid_ver = 0          # 栅格变更版本（规划缓存失效用）
+        self._plan_cache = None    # A* 可通行区/贴墙代价缓存
         self.pose = np.zeros(3)
         self.reference = None
         self.normals = None
@@ -244,6 +246,8 @@ class Mapper:
         m_occ = occupied & inside
         grid[gy[m_occ], gx[m_occ]] = 40
         self.grid = grid
+        self.grid_ver += 1
+        self._plan_cache = None
         # ICP 参考点：直接用原图障碍像素世界坐标（保持原始间隔，别用 0.1 m 粗格）
         w_occ = np.column_stack((wx[occupied], wy[occupied]))
         if len(w_occ) > 20000:
@@ -269,6 +273,8 @@ class Mapper:
         self.key_pose = self.pose.copy()
         self._need_locate = bool(init_pose is None and auto_locate)
         self.route_cells = []
+        self.grid_ver += 1
+        self._plan_cache = None
         self.frames = 0
         self.trail = []
         self.status = "已加载地图，等待首帧定位" if self._need_locate else "已加载地图，等待扫描"
@@ -407,6 +413,9 @@ class Mapper:
             hits = end[((end >= 0) & (end < SIZE)).all(axis=1)]
             hx, hy = hits.T
             self.grid[hy, hx] = np.minimum(40, self.grid[hy, hx] + 8)
+            self.grid_ver += 1
+            self._plan_cache = None
+            self.route_cells = []
 
         self.frames += 1
         if not self.trail or np.linalg.norm(self.trail[-1] - pose[:2]) > 0.08:
@@ -431,69 +440,184 @@ class Mapper:
         }
 
     # ---------------------------------------------------------------- 规划
-    def route(self, goal, clearance):
-        """A*：从底盘中心到 goal（底盘中心，米，地图系），返回 (M,2) 世界坐标路径；无路返回空数组。
+_DIRS8 = ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
+          (1, 1, 1.41421356), (-1, 1, 1.41421356), (1, -1, 1.41421356), (-1, -1, 1.41421356))
 
-        mapper.pose 是雷达中心位姿；这里按 robot_model 的安装偏移（雷达偏后 86.87 mm）
-        换到底盘中心再规划，goal 也按底盘中心理解。
-        """
-        free = self.grid < 0
-        bx, by, _ = self.base_pose()
-        start = tuple(map(int, cell((bx, by))))
-        target = tuple(map(int, cell(goal)))
-        if any(v < 0 or v >= SIZE for v in target) or not free[target[1], target[0]]:
-            return np.empty((0, 2))
-        xs = np.flatnonzero(free.any(axis=0))
-        ys = np.flatnonzero(free.any(axis=1))
+
+def _plan_grid(mapper, clearance):
+    """按当前栅格（0.25 s 节流）构建/复用 A* 可通行区 walk 与贴墙代价 weight。"""
+    now = time.monotonic()
+    cache = getattr(mapper, "_plan_cache", None)
+    if cache is not None:
+        if (abs(cache["clearance"] - float(clearance)) < 1e-9
+                and (cache["ver"] == getattr(mapper, "grid_ver", -1)
+                     or now - cache["t"] < 0.25)):
+            return cache
+    free = mapper.grid < 0
+    xs = np.flatnonzero(free.any(axis=0))
+    ys = np.flatnonzero(free.any(axis=1))
+    walk = np.zeros_like(free)
+    weight = np.ones((SIZE, SIZE), dtype=np.float32)
+    if len(xs) and len(ys):
         region = np.s_[ys[0]:ys[-1] + 1, xs[0]:xs[-1] + 1]
-        distance = distance_transform_edt(np.pad(free[region], 1))
-        walk = np.zeros_like(free)
-        walk[region] = distance[1:-1, 1:-1] * RES > clearance
-        if not walk[target[1], target[0]] or not walk[start[1], start[0]]:
-            return np.empty((0, 2))
-        if self.route_cells and self.route_cells[-1] == target and start in self.route_cells:
-            tail = self.route_cells[self.route_cells.index(start):]
-            x, y = np.asarray(tail).T
-            if walk[y, x].all() and walk[y[:-1], x[1:]].all() and walk[y[1:], x[:-1]].all():
-                self.route_cells = tail
-                return world(tail)
-        frontier = [(math.dist(start, target), 0, start)]
-        parent = {start: None}
-        cost = {start: 0}
-        while frontier:
-            _, length, here = heapq.heappop(frontier)
-            if here == target:
-                path = []
-                while here is not None:
-                    path.append(here)
-                    here = parent[here]
-                self.route_cells = path[::-1]
-                return world(self.route_cells)
-            if length > cost[here]:
-                continue
-            x, y = here
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)):
-                nx, ny = x + dx, y + dy
-                if not (0 <= nx < SIZE and 0 <= ny < SIZE and walk[ny, nx]):
-                    continue
-                if dx and dy and not (walk[y, nx] and walk[ny, x]):
-                    continue
-                new = length + math.hypot(dx, dy)
-                if new < cost.get((nx, ny), math.inf):
-                    cost[nx, ny] = new
-                    parent[nx, ny] = here
-                    heapq.heappush(frontier, (new + math.dist((nx, ny), target), new, (nx, ny)))
+        distance = distance_transform_edt(np.pad(free[region], 1))[1:-1, 1:-1] * RES
+        walk[region] = distance > clearance
+        # 贴墙代价：离障碍越近代价越高 → 路径走走廊中线，不贴障碍蛇行
+        margin = max(0.35, 0.6 * float(clearance))
+        near = np.clip(1.0 - (distance - clearance) / margin, 0.0, 1.0)
+        weight[region] = (1.0 + 2.2 * near * near).astype(np.float32)
+    cache = {"ver": getattr(mapper, "grid_ver", -1), "clearance": float(clearance),
+             "walk": walk, "weight": weight, "t": now}
+    mapper._plan_cache = cache
+    return cache
+
+
+def _line_walkable(walk, a, b):
+    """栅格线段 a→b（格坐标 int）经过的格是否全部满足 walk（0.4 格采样）。"""
+    x0, y0 = int(a[0]), int(a[1])
+    x1, y1 = int(b[0]), int(b[1])
+    steps = max(1, int(math.ceil(max(abs(x1 - x0), abs(y1 - y0)) * 2.5)))
+    t = np.linspace(0.0, 1.0, steps + 1)
+    xs = np.rint(x0 + (x1 - x0) * t).astype(int)
+    ys = np.rint(y0 + (y1 - y0) * t).astype(int)
+    return bool(walk[ys, xs].all())
+
+
+def _smooth_cells(cells, walk):
+    """视线拉直（字符串拉直）：保留首尾，去掉 8 邻域阶梯 → 世界坐标 (M,2)。"""
+    pts = [(int(c[0]), int(c[1])) for c in cells]
+    if len(pts) <= 2:
+        return world(np.asarray(pts))
+    out = [pts[0]]
+    i = 0
+    n = len(pts)
+    while i < n - 1:
+        j = n - 1
+        while j > i + 1 and not _line_walkable(walk, pts[i], pts[j]):
+            j -= 1
+        out.append(pts[j])
+        i = j
+    return world(np.asarray(out))
+
+
+def _nearest_on_path(path, x, y):
+    """点到折线最近距离（米）与最近点沿路径弧长（米）。"""
+    if len(path) < 2:
+        if len(path):
+            return float(np.hypot(path[0][0] - x, path[0][1] - y)), 0.0
+        return math.inf, 0.0
+    p = np.array([x, y], dtype=float)
+    best_d2 = math.inf
+    best_s = 0.0
+    acc = 0.0
+    for k in range(len(path) - 1):
+        a = path[k]
+        seg = path[k + 1] - a
+        l = float(np.hypot(seg[0], seg[1]))
+        if l < 1e-9:
+            d2 = float(np.sum((p - a) ** 2))
+            if d2 < best_d2:
+                best_d2, best_s = d2, acc
+            continue
+        t = float(np.clip(((p - a) @ seg) / (l * l), 0.0, 1.0))
+        proj = a + t * seg
+        d2 = float(np.sum((p - proj) ** 2))
+        if d2 < best_d2:
+            best_d2, best_s = d2, acc + t * l
+        acc += l
+    return math.sqrt(best_d2), best_s
+
+
+def _point_at(path, s):
+    """沿折线路径前进 s 米处的点（超出返回终点）。"""
+    left = float(s)
+    for k in range(len(path) - 1):
+        a = path[k]
+        seg = path[k + 1] - a
+        l = float(np.hypot(seg[0], seg[1]))
+        if l < 1e-9:
+            continue
+        if left <= l:
+            return a + seg * (left / l)
+        left -= l
+    return path[-1]
+
+
+def _route(self, goal, clearance):
+    """A*：从底盘中心到 goal（底盘中心，米，地图系），返回 (M,2) 世界坐标路径；无路返回空数组。
+
+    mapper.pose 是雷达中心位姿；这里按 robot_model 的安装偏移（雷达偏后 86.87 mm）
+    换到底盘中心再规划，goal 也按底盘中心理解。
+    优化：规划图/EDT 缓存（0.25 s 节流）；A* 贴墙加权（走廊中线）；出口视线拉直。
+    """
+    bx, by, _ = self.base_pose()
+    start = tuple(map(int, cell((bx, by))))
+    target = tuple(map(int, cell(goal)))
+    if any(v < 0 or v >= SIZE for v in start + target):
         return np.empty((0, 2))
+    cache = _plan_grid(self, clearance)
+    walk, weight = cache["walk"], cache["weight"]
+    if not walk[target[1], target[0]] or not walk[start[1], start[0]]:
+        return np.empty((0, 2))
+    if self.route_cells and self.route_cells[-1] == target and start in self.route_cells:
+        tail = self.route_cells[self.route_cells.index(start):]
+        x, y = np.asarray(tail).T
+        if walk[y, x].all() and walk[y[:-1], x[1:]].all() and walk[y[1:], x[:-1]].all():
+            self.route_cells = tail
+            return _smooth_cells(tail, walk)
+    frontier = [(math.dist(start, target), 0.0, start)]
+    parent = {start: None}
+    cost = {start: 0.0}
+    while frontier:
+        _, length, here = heapq.heappop(frontier)
+        if here == target:
+            path = []
+            while here is not None:
+                path.append(here)
+                here = parent[here]
+            self.route_cells = path[::-1]
+            return _smooth_cells(self.route_cells, walk)
+        if length > cost[here]:
+            continue
+        x, y = here
+        for dx, dy, step in _DIRS8:
+            nx, ny = x + dx, y + dy
+            if not (0 <= nx < SIZE and 0 <= ny < SIZE and walk[ny, nx]):
+                continue
+            if dx and dy and not (walk[y, nx] and walk[ny, x]):
+                continue
+            new = length + step * float(weight[ny, nx])
+            if new < cost.get((nx, ny), math.inf):
+                cost[(nx, ny)] = new
+                parent[(nx, ny)] = here
+                heapq.heappush(frontier, (new + math.dist((nx, ny), target), new, (nx, ny)))
+    return np.empty((0, 2))
+
+
+Mapper.route = _route
 
 
 class Navigator:
-    """沿路径跟踪，输出建议速度（vx m/s, w rad/s）。只算不执行——底盘由电控决定收不收。"""
+    """沿路径跟踪，输出建议速度（vx m/s, w rad/s）。只算不执行——底盘由电控决定收不收。
 
-    def __init__(self, clearance=None, arrive=0.20):
+    纯追踪（pure pursuit）+ PD：
+      * 路径已做 A* 贴墙代价 + 视线拉直，走走廊中线、没有栅格阶梯；
+      * 取路径前方 0.55 m 处的点作追踪目标（前视），抑制左右摆动；
+      * 转向角 >86° 才原地快转（max_w），其余边走边转，不再走得慢又原地打转；
+      * 转向 = 角度误差 PD（含实测偏航角速度阻尼），减少过冲/来回摆；
+      * 每帧更新 dist/到达判定；地图变化（0.4 s 节流）或偏离路径才重规划，
+        静态地图不重复跑 A*/EDT（响应快、CPU 低）。
+    """
+
+    LOOKAHEAD = 0.55
+
+    def __init__(self, clearance=None, arrive=0.20, max_vx=0.75, max_w=1.5):
         # 净空默认取车体水平外接圆半径（以底盘中心为圆心，≈0.392 m）；显式传入 >0 则按传入值
         clearance = FOOTPRINT_RADIUS if clearance is None or float(clearance) <= 0 else float(clearance)
         self.clearance = clearance
-        self.arrive = arrive
+        self.arrive = float(arrive)
+        self.max_vx = float(max_vx)
+        self.max_w = float(max_w)
         self.goal = None
         self.path = np.empty((0, 2))
         self.path_len = 0.0
@@ -502,11 +626,22 @@ class Navigator:
         self.vx = 0.0
         self.w = 0.0
         self.guide = "未设目标"
+        self.target = None
         self._t_plan = 0.0
+        self._plan_ver = -1
+        self._last_yaw = None
+        self._last_t = None
+        self._yaw_rate = 0.0
 
     def set_goal(self, xy):
         self.goal = np.asarray(xy, dtype=float)
         self.path = np.empty((0, 2))
+        self.path_len = 0.0
+        self.dist = float("nan")
+        self.target = None
+        self._t_plan = 0.0          # 下一 tick 立即规划
+        self._plan_ver = -1
+        self.vx = self.w = 0.0
         self.guide = "目标已设，等待规划"
 
     def clear(self):
@@ -517,18 +652,66 @@ class Navigator:
         self.bearing_deg = float("nan")
         self.vx = self.w = 0.0
         self.guide = "未设目标"
+        self.target = None
+        self._t_plan = 0.0
+        self._plan_ver = -1
+        self._last_yaw = None
+        self._last_t = None
+        self._yaw_rate = 0.0
+
+    def _track(self, bx, by, yaw, dt):
+        """按当前位姿算纯追踪速度（更新 bearing/target/vx/w/guide）。"""
+        path = self.path
+        cross, s_now = _nearest_on_path(path, bx, by)
+        total = self.path_len
+        s_look = min(total, s_now + self.LOOKAHEAD)
+        tgt = _point_at(path, s_look) if s_look < total - 1e-9 else path[-1]
+        self.target = (float(tgt[0]), float(tgt[1]))
+        dx, dy = float(tgt[0]) - bx, float(tgt[1]) - by
+        if math.hypot(dx, dy) < 0.05 and self.goal is not None:
+            dx, dy = float(self.goal[0]) - bx, float(self.goal[1]) - by
+        angle = (math.atan2(dy, dx) - yaw + np.pi) % (2 * np.pi) - np.pi
+        self.bearing_deg = math.degrees(angle)
+        if dt is not None and dt > 0.004 and self._last_yaw is not None:
+            raw_rate = ((yaw - self._last_yaw + np.pi) % (2 * np.pi) - np.pi) / dt
+            raw_rate = float(np.clip(raw_rate, -4.0, 4.0))
+            self._yaw_rate = 0.55 * self._yaw_rate + 0.45 * raw_rate
+        self._last_yaw, self._last_t = yaw, time.monotonic()
+        a = abs(angle)
+        if a >= 1.50:                 # > ~86° 才原地快转，避免一有角度就停住打转
+            self.vx = 0.0
+            self.w = math.copysign(self.max_w, angle)
+        else:
+            # 边走边转：角度越小速度越快；接近目标缓速
+            slow = 1.0
+            if math.isfinite(self.dist):
+                slow = float(np.clip((self.dist - 0.10) / 0.50, 0.0, 1.0))
+            speed = self.max_vx * max(0.28, 1.0 - a / 1.90) * (0.35 + 0.65 * slow)
+            self.vx = float(speed)
+            if a < 0.025:             # 死区：抑制定位噪声造成的左右微摆
+                self.w = 0.0
+            else:
+                w = 3.4 * angle - 0.18 * self._yaw_rate
+                self.w = float(np.clip(w, -self.max_w, self.max_w))
+        if a < 0.10:
+            direction = "前行"
+        else:
+            direction = "%s转 %.0f°" % ("左" if angle > 0 else "右", abs(self.bearing_deg))
+        self.guide = "%s · 剩余 %.2f m" % (direction, self.dist)
 
     def replan(self, mapper):
         """重新规划；返回是否拿到了可用路径。"""
         self.path = np.empty((0, 2))
         self.path_len = 0.0
         self.dist = float("nan")
+        self.target = None
         self._t_plan = time.monotonic()
+        self._plan_ver = getattr(mapper, "grid_ver", -1)
         if self.goal is None:
             self.vx = self.w = 0.0
             return False
-        pose = mapper.base_pose()          # 底盘中心（雷达中心按安装偏移换算）
-        self.dist = float(np.linalg.norm(self.goal - pose[:2]))
+        bx, by, byaw = mapper.base_pose()
+        self.dist = float(np.linalg.norm(self.goal - (bx, by)))
         if self.dist < self.arrive:
             self.goal = None
             self.vx = self.w = 0.0
@@ -537,43 +720,46 @@ class Navigator:
         path = mapper.route(self.goal, self.clearance)
         if len(path) < 2:
             self.vx = self.w = 0.0
+            self.bearing_deg = float("nan")
             self.guide = "暂无可通行路径（目标在未知区或净空不足）"
             return False
         self.path = path
         self.path_len = float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum())
-        vector = path[min(2, len(path) - 1)] - pose[:2]
-        angle = (math.atan2(vector[1], vector[0]) - pose[2] + np.pi) % (2 * np.pi) - np.pi
-        self.bearing_deg = math.degrees(angle)
-        # 与 FHU 原实现同一条控制律：转角限幅 0.9 rad/s，正对时 0.55 m/s
-        self.w = float(np.clip(2.5 * angle, -0.9, 0.9))
-        self.vx = 0.55 * max(0.0, 1 - abs(angle) / 0.6)
-        direction = "前行" if abs(angle) < 0.13 else "%s转 %.0f°" % (
-            "左" if angle > 0 else "右", abs(self.bearing_deg))
-        self.guide = "%s · 剩余 %.2f m" % (direction, self.path_len)
+        self._track(bx, by, byaw, None)
         return True
 
     def tick(self, mapper, min_period=0.5):
-        """每帧调用：偏离路径、走过路点或超时(0.5s)就重规划，返回 (vx, w)。
-
-        A* 在 600×600 栅格上不是免费的，所以重规划做了三重门槛，
-        但 vx/w 每帧都用**最新位姿**重算，不会因为不重规划而变成旧值。
-        """
+        """每帧调用；返回 (vx, w)。每帧刷新跟踪输出，只在必要时重规划。"""
         if self.goal is None:
             self.vx = self.w = 0.0
             return 0.0, 0.0
+        bx, by, byaw = mapper.base_pose()
+        self.dist = float(np.linalg.norm(self.goal - (bx, by)))
+        if self.dist < self.arrive:
+            self.goal = None
+            self.path = np.empty((0, 2))
+            self.path_len = 0.0
+            self.vx = self.w = 0.0
+            self.guide = "已到达目标"
+            return 0.0, 0.0
+        now = time.monotonic()
+        # 上一帧到这一帧的间隔（yaw 阻尼用）
+        dt = None if self._last_t is None else max(0.0, now - self._last_t)
         need = len(self.path) < 2
         if not need:
-            bx, by, byaw = mapper.base_pose()
-            nearest = float(np.min(np.linalg.norm(self.path - (bx, by), axis=1)))
-            idx = int(np.argmin(np.linalg.norm(self.path - (bx, by), axis=1)))
-            need = (nearest > 0.35) or (idx >= 3) or (time.monotonic() - self._t_plan > min_period)
+            cross, _ = _nearest_on_path(self.path, bx, by)
+            map_changed = (getattr(mapper, "grid_ver", -1) != self._plan_ver
+                           and now - self._t_plan >= 0.40)
+            need = (cross > 0.45) or map_changed or (now - self._t_plan > max(1.5, min_period * 3))
         if need:
-            self.replan(mapper)
-        else:
-            # 不重规划也把朝向指令刷新成当前位姿的结果
-            vector = self.path[min(1, len(self.path) - 1)] - (bx, by)
-            angle = (math.atan2(vector[1], vector[0]) - byaw + np.pi) % (2 * np.pi) - np.pi
-            self.bearing_deg = math.degrees(angle)
-            self.w = float(np.clip(2.5 * angle, -0.9, 0.9))
-            self.vx = 0.55 * max(0.0, 1 - abs(angle) / 0.6)
+            # 无路时也限频重试，不在每帧上重复跑 A*
+            if len(self.path) < 2 and self._t_plan and now - self._t_plan < min_period:
+                self.vx = self.w = 0.0
+                return 0.0, 0.0
+            ok = self.replan(mapper)
+            if not ok:
+                return self.vx, self.w
+            bx, by, byaw = mapper.base_pose()
+            dt = 0.0
+        self._track(bx, by, byaw, dt)
         return self.vx, self.w

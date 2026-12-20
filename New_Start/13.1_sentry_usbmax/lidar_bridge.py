@@ -227,7 +227,9 @@ class LidarPublisher:
         vm = getattr(opts, "self_margin", SELF_FILTER_MARGIN)
         self.self_margin = SELF_FILTER_MARGIN if vm is None else float(vm)
         self.lidar_flip = getattr(opts, "lidar_flip", "yz")
-        self.nav = Navigator(clearance=clearance)
+        self.nav = Navigator(clearance=clearance,
+                             max_vx=getattr(opts, "nav_max_vx", 0.75),
+                             max_w=getattr(opts, "nav_max_wz", 1.5))
         self.receiver = None
         self.stop = threading.Event()
         self.last_stamp = 0

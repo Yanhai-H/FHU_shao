@@ -235,7 +235,7 @@ class Receiver(threading.Thread):
             config_seq = -1
             probes = []
             last_probe = last_config = frame_time = last_valid = 0
-            chunks, chunks3 = [], []
+            chunks = []           # 原始设备系 int32 mm 点，帧末一次翻转/过滤
             raw_in_frame = 0
             stamp_ns = 0
             while not self.stop_event.is_set():
@@ -243,7 +243,6 @@ class Receiver(threading.Thread):
                 if device and now - last_valid > 8:
                     device = None
                     chunks.clear()
-                    chunks3.clear()
                     self.status = "点云超时，重新探测"
                 if not device and now - last_probe >= 1:
                     seq = (seq + 1) % 65536
@@ -294,23 +293,23 @@ class Receiver(threading.Thread):
                         last_valid = now
                         self.packets += 1
                         self.points_raw += len(cloud)
-                        # 设备系倒装 → 机器人系（x前/y左/z上），再按高度带 + 车体自反射过滤
-                        cloud = convert_cloud_frame(cloud, self.flip)
-                        keep = keep_cloud_points(cloud, self.z_min, self.z_max, self.self_margin)
-                        kept = cloud[keep]
+                        # 原始包先攒起来：帧末一次性倒装翻转/高度带过滤/车体自反射过滤
+                        # （每包做 numpy 过滤在这台机器上会拖慢 2 kHz 收包循环 → 扫描变慢）
                         raw_in_frame += len(cloud)      # 过滤前点数，成帧时一并报出去
-                        if len(kept):
-                            chunks.append(kept[:, :2])
-                            chunks3.append(kept)
+                        chunks.append(cloud)
                         stamp_ns = time.time_ns()   # ← 真实收包时刻，不做任何加工
                         if now - frame_time >= 0.12:
-                            pts3 = (np.concatenate(chunks3).astype(np.float32) * 0.001
-                                    if chunks3 else np.empty((0, 3), np.float32))
+                            if chunks:
+                                conv = convert_cloud_frame(np.concatenate(chunks), self.flip)
+                                keep = keep_cloud_points(conv, self.z_min, self.z_max,
+                                                         self.self_margin)
+                                pts3 = (conv[keep].astype(np.float32) * 0.001)
+                            else:
+                                pts3 = np.empty((0, 3), np.float32)
                             pts2 = pts3[:, :2].astype(np.float32) if len(pts3) else \
                                 np.empty((0, 2), np.float32)
                             raw_n = raw_in_frame
                             chunks.clear()
-                            chunks3.clear()
                             raw_in_frame = 0
                             frame_time = now
                             self.status = "点云在线 · %s" % device[0]
