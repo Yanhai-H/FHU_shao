@@ -32,7 +32,7 @@
   .pill.err .dot{background:var(--red)} .pill.err b{color:var(--red)}
   main{padding:10px;display:flex;flex-direction:column;gap:10px}
   .row3{display:grid;grid-template-columns:1.15fr .85fr 1.15fr;gap:10px}
-  .row3img{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .row3img{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
   .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   @media(max-width:1200px){.row3,.row3img,.row2{grid-template-columns:1fr}}
   .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
@@ -235,6 +235,10 @@
       <div class="imgbox"><span class="noimg">无图像数据</span><img id="imgRaw" alt=""></div>
     </div>
     <div class="card">
+      <h2>二值化图 <span class="tag">/camera/binary</span></h2>
+      <div class="imgbox"><span class="noimg">无图像数据（需 13.1 桥接 + 原始图在推送）</span><img id="imgBin" alt=""></div>
+    </div>
+    <div class="card">
       <h2>占据栅格图 <span class="tag">/map/image</span></h2>
       <div class="imgbox"><span class="noimg">无地图数据（雷达未开启/未建图）</span><img id="imgMap" alt=""></div>
     </div>
@@ -264,6 +268,8 @@
  *   - 二进制帧：0x01 + subscription_id(uint32 LE) + timestamp(uint64 LE) + JSON
  *     ⚠ 第 2~5 字节是**订阅 id**，不是通道 id。
  * 服务端所有 topic 的 payload 都是 JSON（图像/点云里的 data 是 base64 字符串）。
+ * /camera/binary = 13.1 桥接按当前生效 threshold（control.json 的 yaml 覆盖优先，
+ * 否则运行 yaml）对 /camera/raw 做 BGR2GRAY + THRESHOLD_BINARY 现算的预览。
  * ========================================================================== */
 
 const $ = (id) => document.getElementById(id);
@@ -276,7 +282,7 @@ const WANTED = [
   "/sentry/pnp_dist", "/sentry/pnp_gimbal_dist", "/sentry/dist", "/sentry/pnp_count",
   "/sentry/mode", "/sentry/serial_ok", "/sentry/camera_ok", "/sentry/target_lock",
   "/sentry/fps", "/scene",
-  "/camera/annotated", "/camera/raw",
+  "/camera/annotated", "/camera/raw", "/camera/binary",
   "/lidar/points", "/map/cells", "/map/image", "/nav/scene", "/nav/status", "/lidar/online",
   "/cam/stats"
 ];
@@ -440,6 +446,9 @@ function handleTopic(topic, msg) {
       break;
     case "/camera/raw":
       setImage("imgRaw", msg);
+      break;
+    case "/camera/binary":
+      setImage("imgBin", msg);
       break;
     case "/map/image":
       setImage("imgMap", msg);

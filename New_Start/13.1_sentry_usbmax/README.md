@@ -291,6 +291,10 @@ USB 协商速率/代数/链路/吞吐上限、曝光/增益/像素格式等。
 ### 3.2 `viewer.html` 相机传输面板
 
 打开 `file:///home/feihu/sp_vision_25/New_Start/13.1_sentry_usbmax/viewer.html?ws=ws://127.0.0.1:<端口>`，
+图像行有 4 个面板：标注图 `/camera/annotated`、相机原图 `/camera/raw`、
+**二值化图 `/camera/binary`**（桥接按当前生效 `threshold` 对原图 BGR2GRAY + THRESHOLD_BINARY
+现算，阈值在 `tune.html` 的「二值化阈值」改；需经 `tune131_bridge.py` 启动，`cv2/numpy` 缺失时该面板显示无图像）、
+占据栅格图 `/map/image`。
 左侧「相机传输 / USB 链路」卡片可实时拖动：
 
 - **吞吐上限 MB/s**：`0` = 最大；该相机无 `DeviceLinkThroughputLimit` 节点时自动禁用并说明；
@@ -451,7 +455,7 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | `pj_connect.py` | PlotJuggler 4 适配：MCP 连接/建 5 页签/停流；写流缓冲 999s；`--freeze/--resume` 自动点暂停流按钮；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |
 | `gen_config.py` | 生成 `_run/13.1_usbmax/sentry.run.yaml`（补 `com_port`、设备改 CPU、写默认 `usb_*`、合并 `startup_overrides.yaml`） |
 | `foxglove_sentry.py` | 可视化桥接：UDP 9870/9874/9875 + 雷达点云/建图/导航 + 相机统计 → Foxglove WS；`/tuning`、`/camera/tune`、`/nav/goal`、`/map/control` 等 publish 入口 |
-| `viewer.html` | 功能 7 查看器 +「相机传输 / USB 链路」调参面板（吞吐/帧率/ROI） |
+| `viewer.html` | 功能 7 查看器（含标注图/原图/**二值化图**/栅格图四路图像）+「相机传输 / USB 链路」调参面板（吞吐/帧率/ROI） |
 | `make_layout.py` | 生成 `Youhua.json`（23 个面板，含 `3D!map`、`Image!map`、`Plot!cam`、`RawMessages!cam` 等）并校验 |
 | `Youhua.json` / `layout.json` | Foxglove 布局（**Layouts → Import from file**） |
 | `maps/my_map.yaml` + `maps/my_map.pgm` | 13.1 默认预建地图（ROS map_server 格式；`--maps-dir`/`--map` 可换，运行时可在 `tune.html` 导入/清除，`--no-map` 一直扫描） |
