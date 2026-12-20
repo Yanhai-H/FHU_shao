@@ -131,18 +131,21 @@ bool Gimbal::try_q(
 
   const auto & q_a = std::get<0>(a);
   const auto & q_b = std::get<0>(b);
-  const auto t_ab = tools::delta_time(std::get<1>(a), std::get<1>(b));
+  const auto t_ab = tools::delta_time(std::get<1>(b), std::get<1>(a));
   if (!(t_ab > 1e-9)) {
     out = q_b.normalized();
     return true;
   }
 
-  out = q_a.slerp(tools::delta_time(std::get<1>(a), t) / t_ab, q_b).normalized();
+  const double alpha = std::clamp(tools::delta_time(t, std::get<1>(a)) / t_ab, 0.0, 1.0);
+  out = q_a.slerp(alpha, q_b).normalized();
   return true;
 }
 
 void Gimbal::send(io::VisionToGimbal VisionToGimbal)
 {
+  std::lock_guard<std::mutex> lock(serial_mutex_);
+  if (!serial_.isOpen()) return;
   tx_data_.mode = VisionToGimbal.mode;
   tx_data_.yaw = VisionToGimbal.yaw;
   tx_data_.yaw_vel = VisionToGimbal.yaw_vel;
@@ -164,6 +167,8 @@ void Gimbal::send(
   bool control, bool fire, float yaw, float yaw_vel, float yaw_acc, float pitch, float pitch_vel,
   float pitch_acc)
 {
+  std::lock_guard<std::mutex> lock(serial_mutex_);
+  if (!serial_.isOpen()) return;
   tx_data_.mode = control ? (fire ? 2 : 1) : 0;
   tx_data_.yaw = yaw;
   tx_data_.yaw_vel = yaw_vel;
@@ -183,6 +188,8 @@ void Gimbal::send(
 
 void Gimbal::send_nav(uint8_t mode, float vx, float wz)
 {
+  std::lock_guard<std::mutex> lock(serial_mutex_);
+  if (!serial_.isOpen()) return;
   tx_nav_data_.mode = mode;
   tx_nav_data_.vx = vx;
   tx_nav_data_.wz = wz;
@@ -198,6 +205,8 @@ void Gimbal::send_nav(uint8_t mode, float vx, float wz)
 
 void Gimbal::send_combined(const VisionToGimbal & g, uint8_t nav_mode, float vx, float wz)
 {
+  std::lock_guard<std::mutex> lock(serial_mutex_);
+  if (!serial_.isOpen()) return;
   tx_van_data_.mode = g.mode;
   tx_van_data_.yaw = g.yaw;
   tx_van_data_.yaw_vel = g.yaw_vel;
@@ -323,26 +332,29 @@ void Gimbal::reconnect()
   for (int i = 0; i < kMaxRetry && !quit_; ++i) {
     tools::logger()->warn("[Gimbal] Reconnecting serial, attempt {}/{}...", i + 1, kMaxRetry);
 
-    try {
-      serial_.close();
-    } catch (...) {
-    }
+    {
+      std::lock_guard<std::mutex> lock(serial_mutex_);
+      try {
+        serial_.close();
+      } catch (...) {
+      }
 
-    // 关键：不要在 open 之前 sleep。
-    // 原实现在 close 后无条件 sleep(1s) 再 open，等于每秒有 1 秒窗口
-    // 既不能读也不能写——主线程 send 全抛 PortNotOpenedException，
-    // 姿态队列也被顺带清空，于是 serial_live 恒 false。
-    try {
-      serial_.open();
-      auto timeout = serial::Timeout::simpleTimeout(kReadTimeoutMs);
-      serial_.setTimeout(timeout);
-      // 不要 queue_.clear()：清空会打断插值区间，把刚收到的好数据也一起丢掉。
-      tools::logger()->info("[Gimbal] Reconnected serial successfully.");
-      return;
-    } catch (const std::exception & e) {
-      tools::logger()->warn("[Gimbal] Reconnect failed: {}", e.what());
-      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      // 关键：不要在 open 之前 sleep。
+      // 原实现在 close 后无条件 sleep(1s) 再 open，等于每秒有 1 秒窗口
+      // 既不能读也不能写——主线程 send 全抛 PortNotOpenedException，
+      // 姿态队列也被顺带清空，于是 serial_live 恒 false。
+      try {
+        serial_.open();
+        auto timeout = serial::Timeout::simpleTimeout(kReadTimeoutMs);
+        serial_.setTimeout(timeout);
+        // 不要 queue_.clear()：清空会打断插值区间，把刚收到的好数据也一起丢掉。
+        tools::logger()->info("[Gimbal] Reconnected serial successfully.");
+        return;
+      } catch (const std::exception & e) {
+        tools::logger()->warn("[Gimbal] Reconnect failed: {}", e.what());
+      }
     }
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
   }
 }
 
