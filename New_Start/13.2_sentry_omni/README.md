@@ -478,6 +478,7 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | `elec_protocol.py` `go.py` | 电控协议辅助 / 目的地命令行工具（`go.py x y`，支持 `--tour`、`--stop`） |
 | `ws_probe.py` `ws_grab.py` `debug_console.html` | WS 探针 / 抓包 / 调试页面 |
 | `lidar_selftest.py` | 雷达链路/建图/导航（全向 vx/vy、wz=0）/协议自检（无硬件也能跑的部分） |
+| `drive_x_only.py` | 台架直驱测试：独占 `/dev/gimbal`，只发 `vx`（`vy=0, wz=0`），支持 38B `merged`（无 vy 字段，默认）/ 42B `omni`；`--print-only` 可看帧字节与 45° 全向轮轮速参考 |
 | `elec_protocol.py` | 串口协议编解码 + `--selftest`（含 42 B `'S','Y'` 全向合并帧） |
 | `通信协议.md` | 上下行串口与 UDP/WS 协议说明 |
 | `README.md` | 本文件 |
