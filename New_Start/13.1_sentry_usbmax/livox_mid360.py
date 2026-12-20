@@ -33,6 +33,8 @@ from contextlib import ExitStack
 
 import numpy as np
 
+from robot_model import SELF_FILTER_MARGIN, self_point_mask
+
 try:  # psutil 只是用来枚举网卡广播地址，没有也能跑
     import psutil
 except ImportError:  # pragma: no cover
@@ -43,6 +45,21 @@ COMMAND_PORT = 56101        # 本机 <- 命令应答（配置点云目标地址�
 POINT_PORT = 56301          # 本机 <- 点云
 DEVICE_TARGET_PORT = 56300  # 设备侧点云发送端口（由配置命令指定）
 XYZ = np.dtype([("xyz", "<i4", 3), ("reflectivity", "u1"), ("tag", "u1")])
+
+
+# --------------------------------------------------------------------- 点云过滤
+def keep_cloud_points(cloud_mm, z_min, z_max, self_margin=SELF_FILTER_MARGIN):
+    """int32 mm 点云 (N,3) → 保留掩码。
+
+    1) 只在安装高度带 [z_min, z_max] 内（雷达系 z，米；排除地面/天花板）；
+    2) 剔除车体自身回波（实测外廓 + self_margin，雷达系；否则高度带内会扫到
+       机身上沿/云台，在地图与 3D 点云里形成围住机器人的一圈“障碍”）；
+       self_margin < 0 关闭该过滤。
+    """
+    keep = (cloud_mm[:, 2] >= 1000 * z_min) & (cloud_mm[:, 2] <= 1000 * z_max)
+    if self_margin is not None and self_margin >= 0:
+        keep &= ~self_point_mask(cloud_mm[:, 0] * 0.001, cloud_mm[:, 1] * 0.001, self_margin)
+    return keep
 
 
 # --------------------------------------------------------------------- 协议打包
@@ -151,10 +168,13 @@ class Receiver(threading.Thread):
       raw_n     未过滤前的点数
     """
 
-    def __init__(self, host=None, lidar=None, z_min=-0.25, z_max=0.65):
+    def __init__(self, host=None, lidar=None, z_min=-0.25, z_max=0.65,
+                 self_margin=SELF_FILTER_MARGIN):
         super().__init__(daemon=True)
         self.host, self.lidar = host, lidar
         self.z_min, self.z_max = z_min, z_max
+        # 车体自身反射过滤边距（米）；<0 关闭，0=仅按实测车体外廓
+        self.self_margin = self_margin
         self.frames = queue.Queue(maxsize=1)
         self.stop_event = threading.Event()
         self.status = "正在探测网口"
@@ -249,8 +269,8 @@ class Receiver(threading.Thread):
                         last_valid = now
                         self.packets += 1
                         self.points_raw += len(cloud)
-                        # 只留安装高度带内的点，排除地面与天花板
-                        keep = (cloud[:, 2] >= 1000 * self.z_min) & (cloud[:, 2] <= 1000 * self.z_max)
+                        # 只留安装高度带内的点，排除地面与天花板；同时剔除车体自身回波
+                        keep = keep_cloud_points(cloud, self.z_min, self.z_max, self.self_margin)
                         kept = cloud[keep]
                         raw_in_frame += len(cloud)      # 过滤前点数，成帧时一并报出去
                         if len(kept):

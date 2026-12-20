@@ -819,6 +819,9 @@ def main():
     ap.add_argument("--lidar-ip", default="", help="强制雷达 IP，跳过广播发现")
     ap.add_argument("--z-min", type=float, default=-0.25, help="障碍点高度下限（雷达系，米）")
     ap.add_argument("--z-max", type=float, default=0.65, help="障碍点高度上限（雷达系，米）")
+    ap.add_argument("--self-margin", type=float, default=0.05,
+                    help="剔除车体自身反射的外扩边距 m（按实测车体外廓+边距；"
+                         "0=仅外廓；<0 关闭；默认 0.05）")
     ap.add_argument("--clearance", type=float, default=0.0,
                     help="A* 净空半径（米）；0=按车体水平外接圆半径（0.392 m，以底盘中心为圆心）；"
                          "显式小于 0.392 会告警（窄走廊调试用）")

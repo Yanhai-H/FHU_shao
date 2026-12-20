@@ -26,7 +26,8 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
-from robot_model import FOOTPRINT_RADIUS, base_from_lidar
+from robot_model import (FOOTPRINT_RADIUS, SELF_FILTER_MARGIN, base_from_lidar,
+                         self_point_mask)
 
 SIZE = 600          # 栅格边长（格）
 RES = 0.10          # 每格 0.10 m
@@ -46,10 +47,13 @@ def world(ij):
     return (np.asarray(ij) - CENTER) * RES
 
 
-def project(points):
-    """每 0.5° 一个方位桶取最近回波（2D 扫描化），并裁掉 0.3~25 m 之外的点。"""
+def project(points, self_margin=SELF_FILTER_MARGIN):
+    """每 0.5° 一个方位桶取最近回波（2D 扫描化）；裁掉 0.3~25 m 之外与车体自身反射。"""
+    points = np.asarray(points, dtype=np.float32)[:, :2]
     radii = np.linalg.norm(points, axis=1)
     valid = (radii >= 0.3) & (radii <= 25)
+    if self_margin is not None and self_margin >= 0:
+        valid &= ~self_point_mask(points[:, 0], points[:, 1], self_margin)
     points, radii = points[valid], radii[valid]
     bins = np.floor((np.arctan2(points[:, 1], points[:, 0]) + np.pi) * 360 / np.pi).astype(int) % 720
     order = radii.argsort()

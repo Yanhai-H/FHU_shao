@@ -34,6 +34,21 @@ LIDAR_Y = 0.0               # 雷达中心相对底盘中心左右（+左）
 # 车体水平外接圆半径（底盘中心到四角）：≈0.392 m，A* 净空的物理下限
 FOOTPRINT_RADIUS = math.hypot(BODY_LEN / 2.0, BODY_WIDTH / 2.0)
 
+# ---- 车体自身反射过滤 ------------------------------------------------
+# 雷达装在车体上，机身/云台的上沿在雷达高度附近（整车高 590.86 > 雷达高 511.9 mm），
+# 高度带内会收到一圈自己的回波；不剔除会在地图/点云里变成“周围一圈障碍”。
+# 按实测外廓在雷达系里剔除：底盘中心位于雷达前方 -LIDAR_X = 86.87 mm，车体半长/半宽
+# 各向外扩 SELF_FILTER_MARGIN（米，噪声/安装误差余量）。
+SELF_FILTER_MARGIN = 0.05
+BASE_X_IN_LIDAR = -LIDAR_X      # 底盘中心在雷达系 x（雷达偏后 → 底盘在前 +86.87 mm）
+BASE_Y_IN_LIDAR = -LIDAR_Y      # 底盘中心在雷达系 y（0）
+
+
+def self_point_mask(x, y, margin=SELF_FILTER_MARGIN):
+    """雷达系水平坐标 x,y（标量或 numpy 数组）→ True=落在车体自身外廓+边距内（应剔除）。"""
+    return ((abs(x - BASE_X_IN_LIDAR) <= BODY_LEN / 2.0 + margin) &
+            (abs(y - BASE_Y_IN_LIDAR) <= BODY_WIDTH / 2.0 + margin))
+
 
 def base_from_lidar(x, y, yaw, return_yaw=False):
     """雷达中心位姿 (x, y, yaw) → 底盘中心 (bx, by)。"""

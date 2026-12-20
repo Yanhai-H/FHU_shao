@@ -33,7 +33,8 @@ import numpy as np
 
 from nav_scene import build as build_nav_scene
 from robot_model import (BODY_HEIGHT, BODY_LEN, BODY_WIDTH, FOOTPRINT_RADIUS,
-                         LIDAR_HEIGHT, LIDAR_X, LIDAR_Y, base_from_lidar)
+                         LIDAR_HEIGHT, LIDAR_X, LIDAR_Y, SELF_FILTER_MARGIN,
+                         base_from_lidar)
 from slam2d import CENTER, RES, SIZE, Mapper, Navigator, rotation
 
 # foxglove.PointCloud 的 Field.type：1=uint8 2=int8 3=uint16 4=int16 5=uint32 6=int32 7=float32 8=float64
@@ -223,6 +224,8 @@ class LidarPublisher:
                   % (raw_clear, FOOTPRINT_RADIUS, BODY_LEN * 1e3, BODY_WIDTH * 1e3),
                   flush=True)
         self.clearance = clearance
+        vm = getattr(opts, "self_margin", SELF_FILTER_MARGIN)
+        self.self_margin = SELF_FILTER_MARGIN if vm is None else float(vm)
         self.nav = Navigator(clearance=clearance)
         self.receiver = None
         self.stop = threading.Event()
@@ -468,10 +471,13 @@ class LidarPublisher:
         if self.o.lidar:
             from livox_mid360 import Receiver
             self.receiver = Receiver(host=self.o.lidar_host, lidar=self.o.lidar_ip,
-                                     z_min=self.o.z_min, z_max=self.o.z_max)
+                                     z_min=self.o.z_min, z_max=self.o.z_max,
+                                     self_margin=self.self_margin)
             self.receiver.start()
-            print("[lidar] 已启动探测（z 带 %.2f~%.2f m，净空 %.2f m）"
-                  % (self.o.z_min, self.o.z_max, self.clearance), flush=True)
+            self_filter = ("关闭" if self.self_margin < 0
+                           else "外廓+%.0f cm" % (self.self_margin * 100))
+            print("[lidar] 已启动探测（z 带 %.2f~%.2f m，自反射过滤 %s，净空 %.2f m）"
+                  % (self.o.z_min, self.o.z_max, self_filter, self.clearance), flush=True)
         threading.Thread(target=self._loop, name="lidar-pub", daemon=True).start()
         threading.Thread(target=self._goal_udp, name="goal-udp", daemon=True).start()
         if self.o.nav_port and self.o.nav_send:

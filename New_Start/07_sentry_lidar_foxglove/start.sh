@@ -10,6 +10,7 @@
 #   ./start.sh --map-pose 3.4,0.6,0      地图系初始位姿 x,y,yaw_deg（不填=首帧自动全局定位）
 #   ./start.sh --no-map                  不用预建地图，回到在线建图（功能7 原行为）
 #   ./start.sh --clearance 0.35          规划净空半径（米，默认按车体外接圆 0.392）
+#   ./start.sh --self-margin 0.05        车体自身反射过滤边距（米，默认 0.05；0=仅外廓；<0=关闭）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
 #   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
 #   ./start.sh --nav-max-vx 0.5          底盘前进速度上限（m/s，默认 0.8）
@@ -119,6 +120,11 @@ while [ $# -gt 0 ]; do
     --z-max)
       [ $# -ge 2 ] || { echo "[错误] $1 需要高度（米）"; exit 2; }
       LIDAR_ARGS+=(--z-max "$2"); Z_MAX="$2"; shift 2; continue ;;
+    --self-margin)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要边距（米，如 0.05）"; exit 2; }
+      LIDAR_ARGS+=(--self-margin "$2"); SHIFT_SELF_MARGIN="$2"; shift 2; continue ;;
+    --self-margin=*)
+      LIDAR_ARGS+=("$1"); shift; continue ;;
     --clearance)
       [ $# -ge 2 ] || { echo "[错误] $1 需要净空半径（米）"; exit 2; }
       LIDAR_ARGS+=(--clearance "$2"); CLEARANCE="$2"; shift 2; continue ;;

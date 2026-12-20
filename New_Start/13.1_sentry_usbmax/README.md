@@ -60,6 +60,7 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-plotjuggler # --no-pj 同义
 | `--lidar-ip IP` | 跳过广播发现，直连指定 Mid-360S IP |
 | `--lidar-host IP` | 强制本机网卡 IP（多网卡时指定，如 `192.168.1.50`） |
 | `--z-min / --z-max` | 障碍点高度带（雷达系，米；默认 `-0.25 ~ 0.65`） |
+| `--self-margin M` | 车体自身反射过滤边距（米，默认 `0.05`）：按实测车体外廓 0.572×0.536 m + 边距在雷达系剔除自回波（`0`=仅外廓，`<0` 关闭） |
 | `--clearance M` | A* 规划净空半径，以**底盘中心**为圆心（米；默认 `0` = 按车体水平外接圆 `0.392 m`；小于 `0.392` 仅告警） |
 | `--maps-dir DIR` | 预建地图文件夹（默认 `New_Start/13.1_sentry_usbmax/maps`） |
 | `--map FILE` | 显式指定预建地图 `.yaml` / `.pgm`；不指定时用 `<maps-dir>/my_map.yaml` |
@@ -174,6 +175,11 @@ layout.log / viz.log / pj.log
   `hypot(572.25/2, 536.31/2) = 0.392 m`；`nav_scene` 按真实尺寸画车体+线框，并画黄球
   标出雷达中心；`/map/image` 画底盘中心足迹矩形+雷达点；`/nav/status` 增加
   `base_pose` / `clearance` / `robot_size` / `lidar_offset`。
+- **自反射过滤**：雷达中心 511.9 mm 低于整车高 590.86 mm，原高度带 `-0.25~0.65` 会收到
+  车体/云台上沿的回波，在地图与 3D 点云里形成围住机器人的一圈“障碍”，让规划认为
+  周围全被挡住。`livox_mid360.keep_cloud_points` 与 `slam2d.project` 按 `robot_model`
+  的实测外廓 + `--self-margin`（默认 0.05 m）剔除雷达系车体框内回波；`--self-margin`
+  可调（>0.05 更狠剔除，0 仅剔除外廓内，<0 关闭）。
 
 ---
 
