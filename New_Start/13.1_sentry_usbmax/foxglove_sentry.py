@@ -918,6 +918,8 @@ def main():
                     help="地图系初始位姿 x,y,yaw_deg（不填=首帧自动全局定位；对称走廊建议给定初值）")
     ap.add_argument("--maps-dir", default="",
                     help="地图文件夹（默认 New_Start/13.1_sentry_usbmax/maps；运行中也可在 tune.html 更改）")
+    ap.add_argument("--scan-only", "--no-map", dest="scan_only", action="store_true",
+                    help="一直扫描模式（start.sh --no-map）：只持续采集并推送实时点云，不建图/不定位/不导航")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()

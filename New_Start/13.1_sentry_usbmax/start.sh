@@ -17,7 +17,8 @@
 #   ./start.sh --map maps/my_map.yaml    使用预建栅格地图（ROS map_server 的 .yaml/.pgm；
 #                                        默认 <maps-dir>/my_map.yaml；静态地图定位/导航，不再在线建图）
 #   ./start.sh --map-pose 3.4,0.6,0      地图系初始位姿 x,y,yaw_deg（不填=首帧自动全局定位）
-#   ./start.sh --no-map                  不用预建地图，回到在线建图（功能7 原行为）
+#   ./start.sh --no-map                  不用地图：一直扫描模式（只持续采集并推送实时点云，
+#                                        不建图/不定位/不规划/不导航）
 #   ./start.sh --clearance 0.35          规划净空半径（米）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
 #   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
@@ -554,7 +555,7 @@ if [ "$USE_LIDAR" -eq 1 ]; then
       warn "预建地图不存在：$MAP_FILE → 退回在线建图（找不到就检查路径或加 --no-map）"
     fi
   else
-    info "地图：在线建图（--no-map）"
+    info "地图：不用地图（--no-map）→ 一直扫描：只持续采集并推送实时点云，不建图/不定位/不导航"
   fi
   [ "$GOAL_PORT" -gt 0 ] && info "目的地：3D!map 双击地面，或 echo '{\"x\":1.5,\"y\":0}' | nc -u -w0 127.0.0.1 $GOAL_PORT"
   [ "$GOAL_PORT" -gt 0 ] && info "手动点动：echo '{\"vx\":0.25,\"wz\":0,\"ttl_ms\":400}' | nc -u -w0 127.0.0.1 $GOAL_PORT（停发即停，ttl 上限 3 s）"
@@ -583,6 +584,8 @@ if [ "$USE_FOXGLOVE" -eq 1 ]; then
   fi
   # 地图文件夹传给可视化服务（运行中 tune.html 可在该目录下选地图导入，也可改文件夹）
   LIDAR_ARGS+=(--maps-dir "$MAPS_DIR")
+  # --no-map 改为一直扫描模式：不建图/不定位/不导航，只持续推送实时点云
+  [ "$USE_MAP" -eq 0 ] && LIDAR_ARGS+=(--scan-only)
   # 预建地图：加载后只做静态地图定位/导航（不写栅格）；找不到文件则跳过退回在线建图
   if [ "$USE_MAP" -eq 1 ]; then
     MAP_PATH="$MAP_FILE"

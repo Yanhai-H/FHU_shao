@@ -159,7 +159,7 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
 
   <div class="card" id="mapCard">
     <h2>地图管理（预建地图导入 / 更改地图文件夹 / 运行时清除地图）</h2>
-    <div class="gnote">导入预建地图（ROS map_server 的 .yaml/.pgm）后切换为静态地图定位：不写栅格、每帧对地图 ICP，goal 坐标用该地图坐标系；初始位姿留空=首帧自动全局定位（对称走廊建议填 x,y,yaw_deg）。「清除地图」清空栅格/参考点/位姿/目标并回到在线建图模式（不影响哨兵视觉与串口）。改动实时生效，无需重启进程。</div>
+    <div class="gnote">导入预建地图（ROS map_server 的 .yaml/.pgm）后切换为静态地图定位：不写栅格、每帧对地图 ICP，goal 坐标用该地图坐标系；初始位姿留空=首帧自动全局定位（对称走廊建议填 x,y,yaw_deg）。「清除地图」清空栅格/参考点/位姿/目标：默认回到在线建图，以 --no-map 启动则回到一直扫描模式（只持续出实时点云，不建图/不定位/不导航）。不影响哨兵视觉与串口，改动实时生效，无需重启进程。</div>
     <div class="mapstatus" id="mapStatus">等待 /tuning/state …</div>
     <div class="maptools">
       <label>地图文件夹 <input id="mapDir" placeholder="如 New_Start/13.1_sentry_usbmax/maps" spellcheck="false"></label>
@@ -168,7 +168,7 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
       <label>地图文件 <select id="mapSelect"></select></label>
       <label>初始位姿 <input id="mapPose" placeholder="x,y,yaw_deg（空=自动定位）" spellcheck="false"></label>
       <button id="btnMapLoad" class="primary">导入所选地图</button>
-      <button id="btnMapClear">清除地图（回到在线建图）</button>
+      <button id="btnMapClear">清除地图（清空栅格/位姿/目标）</button>
     </div>
     <div id="mapErr" class="fwarn" hidden></div>
   </div>
@@ -1626,7 +1626,7 @@ function renderMap() {
     if (!m.available) {
       html = "雷达/地图未启用（" + esc(m.msg || "等待服务端地图状态…") + "）";
     } else {
-      const mode = m.static ? "静态地图定位" : "在线建图";
+      const mode = m.static ? "静态地图定位" : (m.scan_only ? "一直扫描（--no-map，仅实时点云）" : "在线建图");
       const files = Array.isArray(m.maps) ? m.maps : [];
       const lines = [
         "模式：<b>" + mode + "</b> · 状态：<b>" + esc(m.state || "--") + "</b>" +

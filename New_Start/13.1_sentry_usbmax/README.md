@@ -26,7 +26,7 @@ bash New_Start/13.1_sentry_usbmax/start.sh --check
 # 不接雷达（等价功能 6，只跑视觉）
 bash New_Start/13.1_sentry_usbmax/start.sh --no-lidar
 
-# 不用预建地图，回到在线建图（功能 7 原行为）
+# 不用地图：一直扫描模式（只持续采集/推送实时点云，不建图/不定位/不导航）
 bash New_Start/13.1_sentry_usbmax/start.sh --no-map
 
 # 换地图 / 指定地图文件夹 / 指定初始位姿
@@ -64,7 +64,7 @@ bash New_Start/13.1_sentry_usbmax/start.sh --no-plotjuggler # --no-pj 同义
 | `--maps-dir DIR` | 预建地图文件夹（默认 `New_Start/13.1_sentry_usbmax/maps`） |
 | `--map FILE` | 显式指定预建地图 `.yaml` / `.pgm`；不指定时用 `<maps-dir>/my_map.yaml` |
 | `--map-pose X,Y,YAW` | 地图系初始位姿（米/度，如 `3.4,0.6,0`）；不填 = 首帧自动全局定位 |
-| `--no-map` | 不加载预建地图，回到在线建图 |
+| `--no-map` | 不用地图：一直扫描（持续采集并推送实时点云，不建图/不定位/不规划/不导航；`tune.html` 里仍可随时导入地图切静态模式） |
 | `--goal-port PORT` | 目的地 UDP 端口（默认 `9876`，`0` = 关闭） |
 | `--nav-port PORT` | 视觉下发导航速度给 C++ 的 UDP 端口（默认 `9877`，`0` = 关闭） |
 | `--no-nav-send` | 只计算/显示速度，不向底盘下发（安全演练） |
@@ -106,7 +106,7 @@ layout.log / viz.log / pj.log
 | `--maps-dir DIR` | 地图文件夹（默认 `New_Start/13.1_sentry_usbmax/maps`）；未显式 `--map` 时默认加载 `<maps-dir>/my_map.yaml` |
 | `--map FILE` | 换一张地图：`.yaml` 或 `.pgm`（`.pgm` 自动找同名 `.yaml`）；支持 `image/resolution/origin/negate/occupied_thresh/free_thresh` |
 | `--map-pose X,Y,YAW` | 地图系初始位姿（米/度）；不填 = 首帧自动全局定位 |
-| `--no-map` | 不加载预建地图，回到在线建图（地图原点 = 首次定位处，功能 7 原行为） |
+| `--no-map` | 不用地图：**一直扫描模式**（持续采集并推送实时点云，不建图/不定位/不规划/不导航；桥接参数别名 `--scan-only`） |
 
 ### 2.2 运行中地图管理（`tune.html`「地图管理」卡片，实时生效）
 
@@ -116,9 +116,10 @@ layout.log / viz.log / pj.log
   （同名 `.yaml` 优先，下拉列表只列 `.yaml` 一项；无同名 yaml 的 `.pgm` 也单独列出）；
 - **选择地图**：下拉选择当前文件夹内的地图文件，可选填初始位姿 `x,y,yaw_deg`（留空 = 首帧自动全局定位），
   点「导入所选地图」立即切换为静态地图 ICP 定位；
-- **清除地图（回到在线建图）**：清空栅格、ICP 参考点、位姿、航迹与导航目标，切回在线建图模式；
-  同时向 Foxglove 发布空地图，清掉旧地图与障碍点图层；不影响哨兵视觉线程与串口；
-- 卡片实时显示当前模式（静态地图定位/在线建图）、状态、当前地图文件、origin、分辨率、位姿、
+- **清除地图（清空栅格/位姿/目标）**：清空栅格、ICP 参考点、位姿、航迹与导航目标；
+  默认启动回到在线建图，以 `--no-map` 启动则回到一直扫描模式；同时向 Foxglove 发布空地图，
+  清掉旧地图与障碍点图层；不影响哨兵视觉线程与串口；
+- 卡片实时显示当前模式（静态地图定位/在线建图/一直扫描）、状态、当前地图文件、origin、分辨率、位姿、
   障碍/空闲格数以及最近一次操作结果/错误提示；
 - 导入失败（文件不存在、位姿格式不对、地图解析失败）会保留当前地图并显示错误原因。
 
@@ -136,7 +137,20 @@ layout.log / viz.log / pj.log
 - `/map/status`（JSON，地图命令/状态变化时发布）；
 - `/nav/status` 的 `map_static / map_file / map_origin / map_resolution`。
 
-### 2.3 行为与注意
+### 2.3 一直扫描模式（`--no-map`）
+
+`--no-map` 不再做在线建图，而是进入**一直扫描**：雷达持续采集，每来一帧点云就实时推送
+`/lidar/points`（不受默认 `cloud_fps=6Hz` 抽频限制；点云仍是按 `cloud_max` 抽稀后的真实点），
+状态显示 `扫描中（--no-map 仅实时扫描）`，`/nav/status` 的 `scan_only=true`、`map_static=false`：
+
+- **不建图**：不写占据栅格、不维护 ICP 参考点（`/map/cells` 为空、栅格全未知）；
+- **不定位**：位姿恒为 `(0,0,0)`，点云保持在雷达/开机坐标系下（不做 map 系变换）；
+- **不导航**：`/nav/goal` 目标会被忽略并提示错误；手动点动（`{"vx":..,"wz":..}`）仍然可用；
+- 设备重连（`gen` 变化）后保持一直扫描，不会清空或重建地图；
+- 运行中在 `tune.html`「地图管理」导入预建地图即可切到静态地图定位；
+  之后再点「清除地图」会回到一直扫描（因为启动时带了 `--no-map`）；若不带 `--no-map` 启动且清图，则回到在线建图。
+
+### 2.4 行为与注意
 
 - 加载地图时重采样进固定 `600×600 @ 0.10 m`（±30 m）栅格：
   - 原图障碍像素覆盖的格必为障碍（0.05 m 薄墙重采样到 0.1 m 不会丢失）；
@@ -149,7 +163,7 @@ layout.log / viz.log / pj.log
   对称走廊可能镜像误定位，已知起点时建议用 `--map-pose` 或 UI 初始位姿。
 - 定位状态下每帧对地图 ICP（单帧位移上限 0.65 m、残差中位数 ≤0.2 m；不满足则该帧不更新位姿）。
 - 雷达重连（设备代数 `gen` 变化）时：静态地图模式重新加载当前静态地图（位姿回到初值/重新自动定位）；
-  在线建图模式 / 已清除状态则重建空地图。
+  在线建图模式 / 已清除状态则重建空地图；`--no-map` 一直扫描模式保持扫描。
 - `--no-lidar --map ...` 也能加载并显示地图（`/map/image`、`/map/cells` 约 1.5 s 重发一次，晚连上的
   Foxglove 也能看到），但没有雷达点云就不做定位/导航（手动点动仍可用）。
 - 地图范围须落在 ±30 m 内（本图 21.2×15.15 m 没问题）。
@@ -417,9 +431,9 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | `viewer.html` | 功能 7 查看器 +「相机传输 / USB 链路」调参面板（吞吐/帧率/ROI） |
 | `make_layout.py` | 生成 `Youhua.json`（23 个面板，含 `3D!map`、`Image!map`、`Plot!cam`、`RawMessages!cam` 等）并校验 |
 | `Youhua.json` / `layout.json` | Foxglove 布局（**Layouts → Import from file**） |
-| `maps/my_map.yaml` + `maps/my_map.pgm` | 13.1 默认预建地图（ROS map_server 格式；`--maps-dir`/`--map` 可换，运行时可在 `tune.html` 导入/清除，`--no-map` 回在线建图） |
-| `slam2d.py` | Mapper（在线建图 + 预建地图加载/静态 ICP 定位/`clear`）+ A* 与路径跟踪 Navigator |
-| `lidar_bridge.py` | 雷达点云接收/建图/导航发布；地图目录扫描、运行时加载/切换文件夹/清除、`/map/status` 发布 |
+| `maps/my_map.yaml` + `maps/my_map.pgm` | 13.1 默认预建地图（ROS map_server 格式；`--maps-dir`/`--map` 可换，运行时可在 `tune.html` 导入/清除，`--no-map` 一直扫描） |
+| `slam2d.py` | Mapper（在线建图 + 预建地图加载/静态 ICP 定位 + `scan_only` 一直扫描 + `clear`）+ A* 与路径跟踪 Navigator |
+| `lidar_bridge.py` | 雷达点云接收/建图/一直扫描/导航发布；地图目录扫描、运行时加载/切换文件夹/清除、`/map/status` 发布 |
 | `livox_mid360.py` | Livox Mid-360S 雷达发现与点云接收（UDP 56000/56101/56301） |
 | `scene3d.py` `nav_scene.py` | Foxglove 3D 场景（装甲板/瞄准/弹道；导航路径/机器人/目标） |
 | `elec_protocol.py` `go.py` | 电控协议辅助 / 目的地命令行工具（`go.py x y`，支持 `--tour`、`--stop`） |
@@ -458,7 +472,8 @@ bash New_Start/13.1_sentry_usbmax/start.sh --check
   调参页「检测/跟踪」字段可直接热改覆盖。
 - **串口/云台无动作**：确认 `/dev/gimbal` 存在且 `start.sh` 日志 `serial_live` 正常；无串口时会进入虚拟云台。
 - **建图/定位异常**：确认雷达在线（`--check` 会探测 3 秒）；静态地图模式看 `/nav/status` 的
-  `map_static / state / pose` 与 `tune.html` 地图卡片；对称走廊先给 `--map-pose` 或清掉地图回到在线建图。
+  `map_static / state / pose` 与 `tune.html` 地图卡片；对称走廊先给 `--map-pose` 或清掉地图回到在线建图；
+  只看实时点云/不需要地图用 `--no-map`（一直扫描）。
 - **PlotJuggler 放大总跳回**：见第 4 节「放大查看历史」，先 `--freeze` 或点 Pause streaming。
 - **相机掉到 480 Mbps / 帧率上不去**：换 USB3 口/线/转接板；确认 `viewer.html` 或 `control.json`
   没有误设 `max_fps` / `throughput_mbs` 上限。

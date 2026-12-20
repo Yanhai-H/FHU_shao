@@ -176,7 +176,7 @@ def load_ros_map(path):
 class Mapper:
     """一帧 2D 扫描 → 位姿 + 占据栅格。所有对外字段都是真实计算出来的，没有占位值。"""
 
-    def __init__(self):
+    def __init__(self, scan_only=False):
         self.grid = np.zeros((SIZE, SIZE), dtype=np.int16)
         self.pose = np.zeros(3)
         self.reference = None
@@ -190,6 +190,10 @@ class Mapper:
         self.static = False
         self.map_meta = None
         self._need_locate = False
+        # 一直扫描模式（--no-map）：只统计/透传实时扫描，不建图、不定位、不写栅格
+        self.scan_only = bool(scan_only)
+        if self.scan_only:
+            self.status = "扫描模式（--no-map）：等待雷达扫描"
         # 最近一帧的真实观测量
         self.last = {
             "ok": False, "pts": 0, "matched": 0, "iters": 0, "res": float("nan"),
@@ -249,6 +253,7 @@ class Mapper:
             self.reference = None
             self.normals = None
         self.static = True
+        self.scan_only = False
         self.map_meta = meta
         meta.update({"cells_obs": int(np.count_nonzero(grid > 0)),
                      "cells_free": int(np.count_nonzero(grid < 0)),
@@ -297,6 +302,13 @@ class Mapper:
         info = {"ok": False, "pts": len(pts), "matched": 0, "iters": 0,
                 "res": float("nan"), "dx": 0.0, "dy": 0.0, "dyaw": 0.0, "ms": 0.0}
         self.last = info
+        if self.scan_only:
+            # 一直扫描：每帧原样透传（位姿恒为 0 → 点云保持雷达系/开机系），不建图不定位
+            self.frames += 1
+            info["ok"] = True
+            info["ms"] = (time.perf_counter() - t0) * 1e3
+            self.status = "扫描中（--no-map）· %d 束" % len(pts)
+            return info
         if len(pts) < 35:
             self.status = "有效扫描不足（%d 束），定位暂停" % len(pts)
             info["ms"] = (time.perf_counter() - t0) * 1e3
@@ -419,6 +431,7 @@ class Mapper:
         self.frames = 0
         self.route_cells = []
         self.static = False
+        self.scan_only = False
         self.map_meta = None
         self._need_locate = False
         self.status = "地图已清除，等待扫描"
@@ -435,6 +448,7 @@ class Mapper:
             "cells_free": int(np.count_nonzero(self.grid < 0)),
             "cells": int(SIZE * SIZE),
             "map_static": bool(self.static),
+            "scan_only": bool(self.scan_only),
             "map_name": (self.map_meta or {}).get("name") if self.static else None,
         }
 

@@ -214,7 +214,8 @@ class LidarPublisher:
         self.frames_seen = 0
         self.hz_hist = []
         self.state = ("静态地图已加载，等待雷达" if getattr(self.mapper, "static", False)
-                      else "等待雷达")
+                      else ("扫描模式（--no-map），等待雷达"
+                            if getattr(self.mapper, "scan_only", False) else "等待雷达"))
         self.generation = 0
         self._last_idle_map = 0.0
         # ---- 导航下发（13 B 'S','N' 帧的唯一入口：C++ 才持有串口）
@@ -246,13 +247,17 @@ class LidarPublisher:
                 return os.path.abspath(c)
         return None
 
+    def _new_online_mapper(self):
+        """非静态地图模式的 Mapper：--scan-only/--no-map → 一直扫描；否则在线建图。"""
+        return Mapper(scan_only=bool(getattr(self.o, "scan_only", False)))
+
     def _make_mapper(self, map_path=None):
-        """在线建图 Mapper；若 --map 指定预建地图则加载为静态地图（不做在线建图）。"""
-        m = Mapper()
+        """建 Mapper：--map 有值 → 静态地图；--scan-only/--no-map → 一直扫描；否则在线建图。"""
         path = (getattr(self.o, "map", "") or "") if map_path is None else map_path
         if not path:
             self.current_map_path = ""
-            return m
+            return self._new_online_mapper()
+        m = Mapper()
         full = self._resolve_map_path(path) or path
         self.current_map_path = full
         init = _parse_map_pose(getattr(self.o, "map_pose", "") or "")
@@ -291,6 +296,7 @@ class LidarPublisher:
             "maps_dir": self.maps_dir,
             "maps": self._scan_maps() if include_files else [],
             "static": static,
+            "scan_only": bool(getattr(self.mapper, "scan_only", False)),
             "file": ((meta.get("yaml") or meta.get("pgm")) if static else None),
             "name": meta.get("name") if static else None,
             "origin": ([round(float(v), 3) for v in meta.get("origin", [])[:2]] if static else None),
@@ -363,16 +369,22 @@ class LidarPublisher:
         return True
 
     def clear_map_runtime(self):
-        """运行时清除地图：清空栅格/参考点/位姿/目标，回到在线建图模式。"""
+        """运行时清除地图：清空栅格/参考点/位姿/目标；--no-map 回一直扫描，否则在线建图。"""
         with self.map_lock:
-            self.mapper = Mapper()
+            self.mapper = self._new_online_mapper()
             self.current_map_path = ""
-            self.mapper.status = "地图已清除，等待扫描"
+            self.mapper.status = ("扫描模式（--no-map）：等待雷达扫描"
+                                  if self.mapper.scan_only else "地图已清除，等待扫描")
             self.nav.clear()
             self.last_png_stamp = 0
             self._last_idle_map = 0.0
-            self.state = "等待雷达" if self.receiver is None else "建图中"
-        self._set_map_msg(True, "地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）")
+            if self.receiver is None:
+                self.state = ("扫描模式（--no-map），等待雷达" if self.mapper.scan_only
+                              else "等待雷达")
+            else:
+                self.state = "扫描中（--no-map 仅实时扫描）" if self.mapper.scan_only else "建图中"
+        self._set_map_msg(True, "地图已清除（栅格/参考点/位姿/目标全清，回到%s）"
+                          % ("一直扫描模式（--no-map）" if self.mapper.scan_only else "在线建图"))
         self._publish_map(time.time_ns())
         self._publish_map_status()
         return True
@@ -501,6 +513,10 @@ class LidarPublisher:
         except (KeyError, TypeError, ValueError, IndexError):
             print("[nav] 目标需要 x/y（米，map 系）:", text, flush=True)
             return False
+        if getattr(self.mapper, "scan_only", False):
+            print("[nav] 当前为一直扫描模式（--no-map）：不建图/不定位/不规划，目标被忽略"
+                  "（可先在 tune.html 导入地图）", flush=True)
+            return False
         self.nav.set_goal((gx, gy))
         print("[nav] 目标设为 (%.2f, %.2f)" % (gx, gy), flush=True)
         return True
@@ -530,6 +546,8 @@ class LidarPublisher:
                 self._manual_timeout_logged = True
         if self.receiver is None:
             return 0, 0.0, 0.0, "无雷达"
+        if getattr(self.mapper, "scan_only", False):
+            return 0, 0.0, 0.0, "一直扫描模式（--no-map，不导航）"
         if self.nav.goal is None:
             return 0, 0.0, 0.0, "无目标"
         if math.isfinite(self.nav.dist) and self.nav.dist <= self.o.nav_arrive:
@@ -606,14 +624,15 @@ class LidarPublisher:
                 if frame is not None and frame["gen"] != self.generation:
                     # 设备重连：地图与位姿必须重来，否则旧栅格会被新位置"掰弯"
                     self.generation = frame["gen"]
-                    # 预建地图：重连后重新加载当前静态地图；在线建图/已清除：重建空地图
+                    # 预建地图：重连后重新加载当前静态地图；扫描模式/在线建图：重建空/扫描 Mapper
                     self.mapper = (self._make_mapper(self.current_map_path)
-                                   if self.current_map_path else Mapper())
+                                   if self.current_map_path else self._new_online_mapper())
                     self.nav.clear()
                     print("[lidar] 设备代数 %d，%s" % (
                         self.generation,
                         "重新加载静态地图" if getattr(self.mapper, "static", False)
-                        else "重建地图"), flush=True)
+                        else ("保持一直扫描（--no-map）" if self.mapper.scan_only
+                              else "重建地图")), flush=True)
             if frame is not None:
                 self._on_frame(frame)
             else:
@@ -625,7 +644,12 @@ class LidarPublisher:
         now = time.time()
         age = (now - self.last_stamp / 1e9) if self.last_stamp else float("inf")
         if self.receiver is not None:
-            self.state = ("点云中断 %.1fs" % age) if age < 60 else "等待雷达"
+            if age < 60:
+                self.state = "点云中断 %.1fs" % age
+            elif getattr(self.mapper, "scan_only", False):
+                self.state = "扫描模式（--no-map），等待雷达"
+            else:
+                self.state = "等待雷达"
         if now - self.last_status >= 1.0:
             self.last_status = now
             self.hub.push("/lidar/online", 0, time.time_ns())
@@ -673,8 +697,13 @@ class LidarPublisher:
             if span > 0:
                 hz = (len(self.hz_hist) - 1) / span
 
+        scan_only = bool(getattr(self.mapper, "scan_only", False))
         # ---- 导航：定位成功才跟踪路径，定位失败就停车（不给基于旧位姿的指令）
-        if info["ok"]:
+        # 一直扫描模式（--no-map）不建图/不定位/不规划，只持续出实时点云
+        if scan_only:
+            self.nav.vx = self.nav.w = 0.0
+            self.state = "扫描中（--no-map 仅实时扫描）"
+        elif info["ok"]:
             self.nav.tick(self.mapper)
             if self.nav.goal is not None:
                 self.state = "导航中"
@@ -687,7 +716,8 @@ class LidarPublisher:
             self.state = "地图定位中" if getattr(self.mapper, "static", False) else "定位暂停"
 
         # ---- 点云（真实点，转到 map 系；抽稀到 cloud_max 点）
-        if (stamp - self.last_cloud_stamp) >= 1e9 / max(self.o.cloud_fps, 1) and len(pts3):
+        # 一直扫描模式不限 cloud_fps：每来一帧点云就持续推送（真·一直扫描）
+        if (scan_only or (stamp - self.last_cloud_stamp) >= 1e9 / max(self.o.cloud_fps, 1)) and len(pts3):
             self.last_cloud_stamp = stamp
             # 与 slam2d 里同一套旋转：lidar->map 是 pts @ R(yaw) + t
             world = pts3[:, :2] @ rotation(float(self.mapper.pose[2])) + self.mapper.pose[:2]
@@ -754,6 +784,7 @@ class LidarPublisher:
             "stale": bool(stale),
             "state": self.state,
             "map_static": bool(getattr(self.mapper, "static", False)),
+            "scan_only": bool(getattr(self.mapper, "scan_only", False)),
             "map_file": ((self.mapper.map_meta or {}).get("pgm")
                          if getattr(self.mapper, "static", False) else None),
             "map_origin": ([round(float(v), 3) for v in self.mapper.map_meta["origin"][:2]]
