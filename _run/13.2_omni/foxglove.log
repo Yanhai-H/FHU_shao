@@ -1,0 +1,4 @@
+Could not set app as handler for foxglove://
+Checking for beta autoupdate feature for deb/rpm distributions
+Found package-type: deb
+[6230:1221/193538.258375:ERROR:ui/compositor/compositor_animation_observer.cc:65] CompositorAnimationObserver is active for too long (363.962s) location=Button@ui/views/controls/button/button.cc:668
