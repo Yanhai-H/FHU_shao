@@ -788,6 +788,11 @@ int main(int argc, char * argv[])
   int fps_n = 0;
   auto fps_win = t0;
   double yaw_vel_lp = 0;
+  double pitch_vel_lp = 0;
+  bool prev_cmd_valid = false;
+  double prev_cmd_yaw = 0;
+  double prev_cmd_pitch = 0;
+  std::chrono::steady_clock::time_point prev_cmd_t = t0;
 
   // 导航帧记账（同样只在本机记录）：发了几包、下发的到底是什么值、指令多旧
   uint64_t nav_tx_seq = 0;
@@ -977,9 +982,31 @@ int main(int argc, char * argv[])
     // 时间戳/序号只在视觉侧记录，不写进串口包。
     if (gimbal && serial_live) {
       double yaw_vel = 0;
+      double pitch_vel = 0;
       if (command.control) {
-        yaw_vel = 0.7 * yaw_vel_lp + 0.3 * (command.yaw - gimbal_ypr[0]) / 0.01;
-        yaw_vel_lp = yaw_vel;
+        if (prev_cmd_valid) {
+          const double dt = tools::delta_time(img_t, prev_cmd_t);
+          if (dt > 1e-4 && dt < 0.2) {
+            const double raw_yaw_vel = tools::limit_rad(command.yaw - prev_cmd_yaw) / dt;
+            const double raw_pitch_vel = (command.pitch - prev_cmd_pitch) / dt;
+            // 一阶低通 + 限幅，防止装甲板切换跳变引起前馈尖峰
+            yaw_vel_lp = 0.7 * yaw_vel_lp + 0.3 * tools::limit_min_max(raw_yaw_vel, -6.0, 6.0);
+            pitch_vel_lp = 0.7 * pitch_vel_lp + 0.3 * tools::limit_min_max(raw_pitch_vel, -4.0, 4.0);
+          }
+          yaw_vel = yaw_vel_lp;
+          pitch_vel = pitch_vel_lp;
+        } else {
+          yaw_vel_lp = 0;
+          pitch_vel_lp = 0;
+        }
+        prev_cmd_yaw = command.yaw;
+        prev_cmd_pitch = command.pitch;
+        prev_cmd_t = img_t;
+        prev_cmd_valid = true;
+      } else {
+        prev_cmd_valid = false;
+        yaw_vel_lp = 0;
+        pitch_vel_lp = 0;
       }
       // 先把这一拍的云台指令装进 VisionToGimbal，两条分支都用同一份，
       // 保证 merged 与 legacy 发出去的云台字节**完全一致**（只有帧头和长度不同）。
@@ -990,7 +1017,7 @@ int main(int argc, char * argv[])
         g.yaw_vel = float(yaw_vel);
         g.yaw_acc = 0.0f;
         g.pitch = float(command.pitch);
-        g.pitch_vel = 0.0f;
+        g.pitch_vel = float(pitch_vel);
         g.pitch_acc = 0.0f;
       } else {
         g.mode = 0;
