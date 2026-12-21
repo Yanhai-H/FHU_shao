@@ -120,6 +120,9 @@ target_link_libraries(planner_test ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim too
 add_executable(planner_test_offline tests/planner_test_offline.cpp)
 target_link_libraries(planner_test_offline ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
 
+# check/：开火与云台响应自检工具（check_fire_test / check_gimbal_response_test）
+add_subdirectory(check)
+
 # 哨兵 · 无 ROS（功能5）：串口 Gimbal + 相机 + 自瞄，不依赖 ROS2
 add_executable(sentry_noros src/sentry_noros.cpp)
 target_link_libraries(sentry_noros ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
