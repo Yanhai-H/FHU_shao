@@ -922,6 +922,11 @@ def main():
     ap.add_argument("--no-nav-send", dest="nav_send", action="store_false",
                     help="只显示建议速度，不下发（调试/安全演练用）")
     ap.add_argument("--nav-rate", type=float, default=20.0, help="导航指令下发频率 Hz")
+    ap.add_argument("--nav-serial", default="/dev/ttyUSB0",
+                    help="直发底盘的串口：shaobing 导航仓 rm_serial_driver 59 B 帧（0xA5，vx/vy/wz*8）；"
+                         "默认 /dev/ttyUSB0；空字符串=不直发（只走 UDP→C++→/dev/gimbal）")
+    ap.add_argument("--nav-proto", default="rm", choices=("rm",),
+                    help="直发底盘协议：rm=rm_serial_driver SendPacketVision 59 B（默认）")
     ap.add_argument("--nav-max-vx", type=float, default=0.8, help="前进速度上限 m/s")
     ap.add_argument("--nav-max-wz", type=float, default=1.5, help="转向角速度上限 rad/s")
     ap.add_argument("--nav-max-vy", type=float, default=0.8,

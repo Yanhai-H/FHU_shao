@@ -77,6 +77,7 @@ bash New_Start/13.2_sentry_omni/start.sh --no-plotjuggler # --no-pj 同义
 | `--no-map` | 不用地图：一直扫描（持续采集并推送实时点云，不建图/不定位/不规划/不导航；`tune.html` 里仍可随时导入地图切静态模式） |
 | `--goal-port PORT` | 目的地 UDP 端口（默认 `9876`，`0` = 关闭） |
 | `--nav-port PORT` | 视觉下发导航速度给 C++ 的 UDP 端口（默认 `9877`，`0` = 关闭） |
+| `--nav-serial DEV` | **直发底盘串口**：shaobing 导航仓 `rm_serial_driver` 59 B `SendPacketVision`（帧头 `0xA5`，`linear_x@45 / linear_y@49 / angular_z@53` 均 ×8，`angular_z=-wz*8`，CRC16@57，115200 8N1）；默认 `/dev/ttyUSB0`；传空字符串 `""` 关闭直发（只走 C++ `'S','Y'`） |
 | `--no-nav-send` | 只计算/显示速度，不向底盘下发（安全演练） |
 | `--nav-max-vx M/S` | 底盘前进速度上限（默认 `0.8`） |
 | `--nav-max-vy M/S` | 全向横移速度上限（默认 `0.8`，车体左为正） |
@@ -473,7 +474,7 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | `Youhua.json` / `layout.json` | Foxglove 布局（**Layouts → Import from file**） |
 | `maps/my_map.yaml` + `maps/my_map.pgm` | 13.2 默认预建地图（ROS map_server 格式；`--maps-dir`/`--map` 可换，运行时可在 `tune.html` 导入/清除，`--no-map` 一直扫描） |
 | `slam2d.py` | Mapper（在线建图 + 预建地图加载/静态 ICP 定位 + `scan_only` 一直扫描 + `clear`）+ A* 与路径跟踪 Navigator |
-| `lidar_bridge.py` | 雷达点云接收/建图/一直扫描/导航发布；地图目录扫描、运行时加载/切换文件夹/清除、`/map/status` 发布 |
+| `lidar_bridge.py` | 雷达点云接收/建图/一直扫描/导航发布；地图目录扫描、运行时加载/切换文件夹/清除、`/map/status` 发布；**导航直发底盘串口**（`--nav-serial`，shaobing `rm_serial` 59 B，0xA5，失败 1 s 自动重试，状态见 `/nav/status` 的 `nav_serial*` 字段） |
 | `livox_mid360.py` | Livox Mid-360S 雷达发现与点云接收（UDP 56000/56101/56301） |
 | `scene3d.py` `nav_scene.py` | Foxglove 3D 场景（装甲板/瞄准/弹道；导航路径/真实尺寸车体/雷达点/目标） |
 | `robot_model.py` | 实车几何：车体 572.25×536.31×590.86 mm、雷达中心偏后 86.87 mm/离地 511.9 mm；外接圆 0.392 m |
@@ -482,6 +483,7 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | `lidar_selftest.py` | 雷达链路/建图/导航（全向 vx/vy、wz=0）/协议自检（无硬件也能跑的部分） |
 | `drive_x_only.py` | 台架直驱测试：独占 `/dev/gimbal`，只发 `vx`（`vy=0, wz=0`），支持 38B `merged`（无 vy 字段，默认）/ 42B `omni`；`--print-only` 可看帧字节与 45° 全向轮轮速参考 |
 | `drive_x_nav.py` | 按导航仓（shaobing）底盘协议只发 x 轴速度：`--proto rm` = `rm_serial_driver` 59B `SendPacketVision`（0xA5，`linear_x*8` @45，`linear_y=0` @49，`angular_z=0` @53，CRC16 @57，默认 `/dev/ttyUSB0`）；`--proto cod` = `cod_serial` 15B（`0xA5 + float vx/vy/vz + sum`，默认 `/dev/ttyACM0`）；`--print-only` 看字节 |
+| `test_nav_serial_132.py` | （`WorkBuddy/FHU/`）导航直发串口测试：`encode_rm_nav` 与 `drive_x_nav` 对拍、`_nav_serial_send`/`_nav_out`（`nav_port=0` 仅串口）、`/nav/status` 新字段、入口参数 |
 | `elec_protocol.py` | 串口协议编解码 + `--selftest`（含 42 B `'S','Y'` 全向合并帧） |
 | `通信协议.md` | 上下行串口与 UDP/WS 协议说明 |
 | `README.md` | 本文件 |
@@ -516,6 +518,9 @@ bash New_Start/13.2_sentry_omni/start.sh --check
 
 # C++ sentry_noros 真实串口输出端到端（pty 虚拟电控：42B 'S','Y'/限幅/超时停车/热回退 merged）
 /usr/bin/python3 /home/feihu/WorkBuddy/FHU/test_omni_serial_e2e.py
+
+# 导航直发底盘串口（shaobing rm_serial 59B 0xA5）：编码对拍 / 单帧写 / _nav_out / status 字段
+/usr/bin/python3 /home/feihu/WorkBuddy/FHU/test_nav_serial_132.py
 
 # 前端调参页面 DOM 模拟测试 / 地图导入与运行时操作测试（位于 WorkBuddy/FHU）
 /home/feihu/.workbuddy/binaries/node/versions/22.22.2/bin/node /home/feihu/WorkBuddy/FHU/test_tune132.js

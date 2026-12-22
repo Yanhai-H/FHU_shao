@@ -26,11 +26,13 @@ import math
 import os
 import queue
 import socket
+import termios
 import threading
 import time
 
 import numpy as np
 
+from elec_protocol import RM_NAV_LEN, RM_NAV_SCALE, encode_rm_nav
 from nav_scene import build as build_nav_scene
 from robot_model import (BODY_HEIGHT, BODY_LEN, BODY_WIDTH, FOOTPRINT_RADIUS,
                          LIDAR_HEIGHT, LIDAR_X, LIDAR_Y, SELF_FILTER_MARGIN,
@@ -196,6 +198,35 @@ def _parse_map_pose(text):
     return (parts[0], parts[1], math.radians(parts[2]) if len(parts) > 2 else 0.0)
 
 
+# --------------------------------------------------------------------- 直发底盘串口
+def open_nav_serial(path, baud=termios.B115200):
+    """打开直发底盘导航帧的串口：8N1 raw、非阻塞。返回 fd。
+
+    只写导航帧（shaobing rm_serial_driver 59 B，0xA5），不读上层回报；
+    打不开由调用方定时重试（设备号可能还没出现/被别的程序占着）。
+    """
+    fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        attr = termios.tcgetattr(fd)
+        iflag, oflag, cflag, lflag = attr[0], attr[1], attr[2], attr[3]
+        iflag &= ~(termios.IGNBRK | termios.BRKINT | termios.PARMRK | termios.ISTRIP |
+                   termios.INLCR | termios.IGNCR | termios.ICRNL | termios.IXON | termios.IXOFF)
+        oflag &= ~termios.OPOST
+        lflag &= ~(termios.ECHO | termios.ECHONL | termios.ICANON | termios.ISIG | termios.IEXTEN)
+        cflag &= ~(termios.CSIZE | termios.PARENB | termios.CSTOPB)
+        cflag |= termios.CS8 | termios.CLOCAL | termios.CREAD
+        attr[0], attr[1], attr[2], attr[3] = iflag, oflag, cflag, lflag
+        attr[4] = baud
+        attr[5] = baud
+        attr[6][termios.VMIN] = 0
+        attr[6][termios.VTIME] = 0
+        termios.tcsetattr(fd, termios.TCSANOW, attr)
+    except Exception:
+        os.close(fd)
+        raise
+    return fd
+
+
 # --------------------------------------------------------------------- 发布器
 class LidarPublisher:
     """把雷达/建图/导航真实数据推进 Foxglove 的 Hub。
@@ -252,7 +283,7 @@ class LidarPublisher:
                             if getattr(self.mapper, "scan_only", False) else "等待雷达"))
         self.generation = 0
         self._last_idle_map = 0.0
-        # ---- 导航下发（13 B 'S','N' 帧的唯一入口：C++ 才持有串口）
+        # ---- 导航下发（C++ 收 UDP 转 'S','Y' 帧写 /dev/gimbal；另可直发底盘串口）
         self.nav_out_seq = 0
         self.nav_out_hz = 0.0
         self.nav_out_mode = 0
@@ -260,6 +291,14 @@ class LidarPublisher:
         self.nav_out_vx = 0.0
         self.nav_out_vy = 0.0
         self.nav_out_wz = 0.0
+        # 直发底盘：shaobing 导航仓 rm_serial 59 B 帧（0xA5）。专用串口，和 /dev/gimbal 分开。
+        self.nav_serial_path = str(getattr(opts, "nav_serial", "") or "").strip()
+        self.nav_proto = str(getattr(opts, "nav_proto", "rm") or "rm").strip().lower()
+        self.nav_serial_fd = None
+        self.nav_serial_ok = False
+        self.nav_serial_err = ""
+        self.nav_serial_tx = 0
+        self.nav_serial_retry_at = 0.0
         # 手动点动通道：(vx, vy, wz, 到期 monotonic 时刻)。绕过规划器，给台架试底盘/
         # 电控联调用；带死区超时，停发就自动停车。
         self.manual = None
@@ -494,16 +533,22 @@ class LidarPublisher:
                      self.lidar_yaw, self_filter, self.clearance), flush=True)
         threading.Thread(target=self._loop, name="lidar-pub", daemon=True).start()
         threading.Thread(target=self._goal_udp, name="goal-udp", daemon=True).start()
-        if self.o.nav_port and self.o.nav_send:
+        if (self.o.nav_port or self.nav_serial_path) and self.o.nav_send:
             threading.Thread(target=self._nav_out, name="nav-out", daemon=True).start()
-            print("[nav] 速度指令 → UDP 127.0.0.1:%d，%.0f Hz（上限 vx %.2f / vy %.2f m/s，wz %.2f rad/s；%s）"
-                  % (self.o.nav_port, self.o.nav_rate, self.o.nav_max_vx,
-                     getattr(self.o, "nav_max_vy", self.o.nav_max_vx) or self.o.nav_max_vx,
-                     self.o.nav_max_wz,
-                     "差速转向" if self.nav_rotate else "全向平移不旋转"), flush=True)
+            limits = ("%.0f Hz（上限 vx %.2f / vy %.2f m/s，wz %.2f rad/s；%s）"
+                      % (self.o.nav_rate, self.o.nav_max_vx,
+                         getattr(self.o, "nav_max_vy", self.o.nav_max_vx) or self.o.nav_max_vx,
+                         self.o.nav_max_wz,
+                         "差速转向" if self.nav_rotate else "全向平移不旋转"))
+            if self.o.nav_port:
+                print("[nav] 速度指令 → UDP 127.0.0.1:%d，%s"
+                      % (self.o.nav_port, limits), flush=True)
+            if self.nav_serial_path:
+                print("[nav] 速度指令 → 直发底盘 %s（shaobing rm_serial %d B 帧头 0xA5，%s）"
+                      % (self.nav_serial_path, RM_NAV_LEN, limits), flush=True)
         else:
             self.nav_out_why = ("已关闭（--no-nav-send）" if not self.o.nav_send
-                                else "已关闭（--nav-port 0）")
+                                else "已关闭（--nav-port 0 且未指定 --nav-serial）")
             print("[nav] 不下发速度指令：%s" % self.nav_out_why, flush=True)
         return self
 
@@ -511,6 +556,12 @@ class LidarPublisher:
         self.stop.set()
         if self.receiver:
             self.receiver.stop()
+        if self.nav_serial_fd is not None:
+            try:
+                os.close(self.nav_serial_fd)
+            except OSError:
+                pass
+            self.nav_serial_fd = None
 
     # ---------------------------------------------------------------- 目标入口
     def set_goal_text(self, text):
@@ -610,15 +661,61 @@ class LidarPublisher:
             wz = 0.0
         return 1, vx, vy, wz, ("导航(全向)" if getattr(self.nav, "holonomic", False) else "导航")
 
+    def _nav_serial_send(self):
+        """把当前 nav_out_* 编成一帧 shaobing rm_serial 59 B 写到底盘串口。
+
+        打不开/写失败不退出：1 s 后重试打开，期间 nav_serial_err 记录原因（/nav/status 可见）。
+        """
+        if self.nav_proto != "rm":
+            self.nav_serial_ok = False
+            self.nav_serial_err = "未知 --nav-proto %s" % self.nav_proto
+            return
+        now = time.monotonic()
+        if self.nav_serial_fd is None:
+            if now < self.nav_serial_retry_at:
+                return
+            try:
+                self.nav_serial_fd = open_nav_serial(self.nav_serial_path, termios.B115200)
+                self.nav_serial_ok = True
+                self.nav_serial_err = ""
+                print("[nav] 已打开底盘串口 %s（rm_serial %d B，115200 8N1）"
+                      % (self.nav_serial_path, RM_NAV_LEN), flush=True)
+            except OSError as e:
+                self.nav_serial_retry_at = now + 1.0
+                self.nav_serial_ok = False
+                self.nav_serial_err = str(e)
+                return
+        frame = encode_rm_nav(self.nav_out_vx, self.nav_out_vy, self.nav_out_wz)
+        try:
+            os.write(self.nav_serial_fd, frame)
+            self.nav_serial_tx += len(frame)
+            self.nav_serial_ok = True
+            self.nav_serial_err = ""
+        except BlockingIOError:
+            pass                     # 串口发送缓冲满：下一拍再发，不丢帧也不重开
+        except OSError as e:
+            self.nav_serial_ok = False
+            self.nav_serial_err = str(e)
+            try:
+                os.close(self.nav_serial_fd)
+            except OSError:
+                pass
+            self.nav_serial_fd = None
+            self.nav_serial_retry_at = now + 1.0
+
     def _nav_out(self):
-        """20 Hz 把最新指令发给 C++（C++ 是串口唯一持有者，由它转成 'S','N' 帧）。
+        """20 Hz 把最新指令发出去：
+          * UDP 给 C++（C++ 再组 'S','Y' 帧写 /dev/gimbal）；
+          * 直发串口（shaobing rm_serial 59 B 0xA5）给底盘导航板（--nav-serial）。
 
         超时兜底在 C++ 侧（nav_timeout_ms，默认 500 ms）：本进程挂掉/卡住时，
         C++ 会自己发停车帧，不需要这边保活心跳。
         """
         port = int(self.o.nav_port)
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock = None
         target = ("127.0.0.1", port)
+        if port:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         period = 1.0 / max(1.0, float(self.o.nav_rate))
         last = time.monotonic()
         n = 0
@@ -628,13 +725,16 @@ class LidarPublisher:
             self.nav_out_mode, self.nav_out_why = mode, why
             self.nav_out_vx, self.nav_out_vy, self.nav_out_wz = (
                 (vx, vy, wz) if mode else (0.0, 0.0, 0.0))
-            pkt = {"mode": mode, "vx": round(self.nav_out_vx, 3),
-                   "vy": round(self.nav_out_vy, 3),
-                   "wz": round(self.nav_out_wz, 3), "seq": self.nav_out_seq & 0xFFFF}
-            try:
-                sock.sendto(json.dumps(pkt).encode(), target)
-            except OSError as e:
-                self.nav_out_why = "发送失败 %s" % e
+            if sock is not None:
+                pkt = {"mode": mode, "vx": round(self.nav_out_vx, 3),
+                       "vy": round(self.nav_out_vy, 3),
+                       "wz": round(self.nav_out_wz, 3), "seq": self.nav_out_seq & 0xFFFF}
+                try:
+                    sock.sendto(json.dumps(pkt).encode(), target)
+                except OSError as e:
+                    self.nav_out_why = "发送失败 %s" % e
+            if self.nav_serial_path:
+                self._nav_serial_send()
             n += 1
             now = time.monotonic()
             if now - last >= 1.0:
@@ -872,6 +972,11 @@ class LidarPublisher:
             "nav_tx_hz": round(float(self.nav_out_hz), 1),
             "nav_tx_seq": self.nav_out_seq,
             "nav_why": self.nav_out_why,
+            # 直发底盘（shaobing rm_serial 59 B）的状态
+            "nav_serial": self.nav_serial_path,
+            "nav_serial_ok": bool(self.nav_serial_ok),
+            "nav_serial_tx": self.nav_serial_tx,
+            "nav_serial_err": self.nav_serial_err,
             # 手动点动通道状态：1 = 正在执行手动速度，left_ms = 还能持续多久
             "nav_manual": 1 if self.manual is not None else 0,
             "nav_manual_seq": self.manual_seq,

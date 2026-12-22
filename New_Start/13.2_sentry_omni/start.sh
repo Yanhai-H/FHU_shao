@@ -26,6 +26,9 @@
 #   ./start.sh --lidar-yaw 90           翻转后绕 z 轴旋转（度）；前进却向右走填 90（仍不对改 -90）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
 #   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
+#   ./start.sh --nav-serial /dev/ttyUSB0 直发底盘串口：shaobing 导航仓 rm_serial_driver 59 B 帧
+#                                        （帧头 0xA5，linear_x/linear_y/angular_z ×8，CRC16@57，115200 8N1）；
+#                                        默认 /dev/ttyUSB0，空字符串=关闭直发（只走 C++ 'S','Y'）
 #   ./start.sh --nav-max-vx 0.5          底盘前进速度上限（m/s，默认 0.8）
 #   ./start.sh --nav-max-vy 0.8          底盘横移速度上限（m/s，默认 0.8；车体左为正）
 #   ./start.sh --nav-rotate              回退 13.1 差速转向（车体转向路径、vy=0）；
@@ -115,6 +118,7 @@ Z_MAX=0.65
 CLEARANCE=0.392
 GOAL_PORT=9876
 NAV_PORT=9877
+NAV_SERIAL="/dev/ttyUSB0"
 USE_NAV_SEND=1
 NAV_MAX_VX=0.8
 NAV_MAX_VY=0.8
@@ -221,6 +225,11 @@ while [ $# -gt 0 ]; do
     --nav-port)
       [ $# -ge 2 ] || { echo "[错误] $1 需要端口号（0=关闭下发）"; exit 2; }
       NAV_PORT="$2"; shift 2; continue ;;
+    --nav-serial)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要串口路径（如 /dev/ttyUSB0；空字符串=关闭直发）"; exit 2; }
+      NAV_SERIAL="$2"; shift 2; continue ;;
+    --nav-serial=*)
+      NAV_SERIAL="${1#*=}"; shift; continue ;;
     --nav-send)    USE_NAV_SEND=1 ;;
     --no-nav-send) USE_NAV_SEND=0 ;;
     --nav-max-vx)
@@ -605,11 +614,16 @@ if [ "$USE_LIDAR" -eq 1 ]; then
   [ "$GOAL_PORT" -gt 0 ] && info "目的地：3D!map 双击地面，或 echo '{\"x\":1.5,\"y\":0}' | nc -u -w0 127.0.0.1 $GOAL_PORT"
   [ "$GOAL_PORT" -gt 0 ] && info "手动点动：echo '{\"vx\":0.25,\"vy\":0,\"wz\":0,\"ttl_ms\":400}' | nc -u -w0 127.0.0.1 $GOAL_PORT（停发即停，ttl 上限 3 s）"
   [ "$GOAL_PORT" -gt 0 ] && info "定点移动：/usr/bin/python3 ${DIR#$ROOT/}/go.py 1.5 -0.4（--tour 走多点，--stop 停车）"
-  if [ "$USE_NAV_SEND" -eq 1 ] && [ "$NAV_PORT" -gt 0 ]; then
-    info "底盘下发：42 B 'S','Y' 全向合并帧 20 Hz（云台+导航 vx/vy/wz 同一包；vx≤${NAV_MAX_VX} vy≤${NAV_MAX_VY} m/s，wz≤${NAV_MAX_WZ} rad/s；${NAV_ROTATE:+$([ "$NAV_ROTATE" -eq 1 ] && echo 差速转向回退 || echo 全向平移不旋转)}）"
-    info "  电控须支持 42 B 'S','Y'（vx 偏移28 / vy 偏移32 / wz 偏移36 / CRC 40..41）；未改前把 control.json 的 frame_mode 改为 merged（38B）或 legacy 回退"
+  if [ "$USE_NAV_SEND" -eq 1 ] && { [ "$NAV_PORT" -gt 0 ] || [ -n "$NAV_SERIAL" ]; }; then
+    info "导航速度：vx≤${NAV_MAX_VX} vy≤${NAV_MAX_VY} m/s，wz≤${NAV_MAX_WZ} rad/s；$([ "$NAV_ROTATE" -eq 1 ] && echo 差速转向回退 || echo 全向平移不旋转)"
+    if [ -n "$NAV_SERIAL" ]; then
+      info "  直发底盘 $NAV_SERIAL：shaobing rm_serial 59 B 帧头 0xA5（linear_x@45 / linear_y@49 ×8，angular_z=-wz×8，115200 8N1）"
+    fi
+    if [ "$NAV_PORT" -gt 0 ]; then
+      info "  → C++ UDP 127.0.0.1:$NAV_PORT → /dev/gimbal 42 B 'S','Y' 全向合并帧（frame_mode=omni；未改电控可回退 merged/legacy）"
+    fi
   else
-    warn "底盘下发已关闭（--no-nav-send / --nav-port 0）：只显示建议速度，底盘不会动"
+    warn "底盘下发已关闭（--no-nav-send 或 --nav-port 0 且 --nav-serial 为空）：只显示建议速度，底盘不会动"
   fi
 else
   info "已关闭（--no-lidar），等价功能6"
@@ -646,6 +660,8 @@ if [ "$USE_FOXGLOVE" -eq 1 ]; then
   fi
   # 导航下发参数只给可视化服务：它把 vx/vy/w 发给 C++，由 C++ 写串口
   LIDAR_ARGS+=(--nav-port "$NAV_PORT" --nav-max-vx "$NAV_MAX_VX" --nav-max-vy "$NAV_MAX_VY" --nav-max-wz "$NAV_MAX_WZ")
+  # 直发底盘串口（shaobing rm_serial 59 B）；空字符串=关闭（始终传，覆盖 argparse 默认 /dev/ttyUSB0）
+  LIDAR_ARGS+=(--nav-serial "$NAV_SERIAL")
   [ "$NAV_ROTATE" -eq 1 ] && LIDAR_ARGS+=(--nav-rotate)
   [ "$USE_NAV_SEND" -eq 0 ] && LIDAR_ARGS+=(--no-nav-send)
   PJ_ARGS=()

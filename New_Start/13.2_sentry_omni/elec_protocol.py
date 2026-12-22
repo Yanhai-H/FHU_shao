@@ -194,6 +194,58 @@ def decode_combined_omni(buf):
             "vx": vx, "vy": vy, "wz": wz}
 
 
+# --------------------------------------------------------------------- shaobing 导航仓 rm_serial 59B
+# 导航仓 /home/feihu/shaobing 的 rm_serial_driver（SendPacketVision，59 B，帧头 0xA5）：
+#   off 0      uint8    header 0xA5
+#   off 45     float32  linear_x  = vx * 8.0            （车体前向 m/s）
+#   off 49     float32  linear_y  = vy * 8.0            （车体左向 m/s）
+#   off 53     float32  angular_z = -wz * 8.0           （电控约定与 ROS 相反；|wz|<0.0348 时强制 ±2.1）
+#   off 57     uint16   CRC16(0..56)                    （MCRF4XX，低字节在前，与 crc16() 一致）
+# 其余视觉/开火字段（0..44）一律 0：导航专用帧。
+RM_NAV_LEN = 59
+RM_NAV_HEAD = 0xA5
+RM_NAV_OFF_LX, RM_NAV_OFF_LY, RM_NAV_OFF_AZ, RM_NAV_OFF_CRC = 45, 49, 53, 57
+RM_NAV_SCALE = 8.0
+RM_ANGLE_DEADBAND = 0.0348
+RM_ANGLE_KICK = 2.1
+
+
+def encode_rm_nav(vx, vy, wz, scale=RM_NAV_SCALE):
+    """shaobing 导航仓 rm_serial_driver 的 SendPacketVision 59 B：只填导航三轴。
+
+    与 rm_serial_driver.cpp sendData() 完全一致：
+      linear_x = vx*8, linear_y = vy*8, angular_z = -wz*8
+      （0<wz<0.0348 → angular_z=-2.1；-0.0348<wz<0 → angular_z=+2.1，克服转向死区）
+    """
+    buf = bytearray(RM_NAV_LEN)
+    buf[0] = RM_NAV_HEAD
+    if wz == 0.0:
+        az = 0.0                       # 正零，避免 -0.0 写成 0x80000000
+    elif 0.0 < wz < RM_ANGLE_DEADBAND:
+        az = -RM_ANGLE_KICK
+    elif -RM_ANGLE_DEADBAND < wz < 0.0:
+        az = RM_ANGLE_KICK
+    else:
+        az = -float(wz) * scale
+    struct.pack_into("<f", buf, RM_NAV_OFF_LX, float(vx) * scale)
+    struct.pack_into("<f", buf, RM_NAV_OFF_LY, float(vy) * scale)
+    struct.pack_into("<f", buf, RM_NAV_OFF_AZ, float(az))
+    struct.pack_into("<H", buf, RM_NAV_OFF_CRC, crc16(buf[:RM_NAV_OFF_CRC]))
+    return bytes(buf)
+
+
+def decode_rm_nav(buf, scale=RM_NAV_SCALE):
+    """解析 59 B rm_serial 帧（校验长度/帧头/CRC）；返回原始字段与还原的 vx/vy/wz。"""
+    if len(buf) != RM_NAV_LEN or buf[0] != RM_NAV_HEAD:
+        return None
+    crc = struct.unpack_from("<H", buf, RM_NAV_OFF_CRC)[0]
+    if crc16(buf[:RM_NAV_OFF_CRC]) != crc:
+        return None
+    lx, ly, az = struct.unpack_from("<fff", buf, RM_NAV_OFF_LX)
+    return {"vx": lx / scale, "vy": ly / scale, "wz": -az / scale,
+            "linear_x": lx, "linear_y": ly, "angular_z": az}
+
+
 # --------------------------------------------------------------------- 自同步解析
 class Parser:
     """字节流 → 帧。
@@ -326,6 +378,33 @@ def selftest():
     got_o = Parser().feed(o + c + n + old, dirn="down")
     chk(len(got_o) == 4 and abs(got_o[0]["vy"] + 0.200) < 1e-6,
         "同一字节流混解 Y42 + X38 + N13 + P29 共 %d 帧" % len(got_o))
+
+    print("shaobing 导航仓 rm_serial 59 B（0xA5）")
+    r = encode_rm_nav(0.8, 0.0, 0.0)
+    chk(len(r) == RM_NAV_LEN and r[0] == RM_NAV_HEAD, "rm 帧 %d 字节，帧头 0xA5" % len(r))
+    # 与 rm_serial_driver 实测样本逐字节一致（vx=0.8 → linear_x=6.4，CRC c25d）
+    chk(r.hex() == "a5" + "00" * 44 + "cdcccc40" + "00000000" + "00000000" + "c25d",
+        "vx=0.8 wz=0 帧与 rm_serial_driver 样本逐字节一致")
+    chk(abs(struct.unpack_from("<f", r, RM_NAV_OFF_LX)[0] - 6.4) < 1e-6, "linear_x@45 = vx*8")
+    chk(decode_rm_nav(encode_rm_nav(0.0, 0.0, 0.0)) is not None, "rm 停车帧可解析")
+    r2 = encode_rm_nav(0.25, -0.4, 0.0)
+    chk(abs(struct.unpack_from("<f", r2, RM_NAV_OFF_LY)[0] + 3.2) < 1e-6, "linear_y@49 = vy*8（左正）")
+    d2 = decode_rm_nav(r2)
+    chk(d2 and abs(d2["vx"] - 0.25) < 1e-6 and abs(d2["vy"] + 0.4) < 1e-6, "rm 帧往返一致")
+    r3 = encode_rm_nav(0.0, 0.0, 0.02)
+    chk(abs(struct.unpack_from("<f", r3, RM_NAV_OFF_AZ)[0] + RM_ANGLE_KICK) < 1e-6,
+        "0<wz<0.0348 → angular_z=-2.1（死区补偿）")
+    r4 = encode_rm_nav(0.0, 0.0, -0.02)
+    chk(abs(struct.unpack_from("<f", r4, RM_NAV_OFF_AZ)[0] - RM_ANGLE_KICK) < 1e-6,
+        "-0.0348<wz<0 → angular_z=+2.1（死区补偿）")
+    r5 = encode_rm_nav(0.0, 0.0, 0.5)
+    chk(abs(struct.unpack_from("<f", r5, RM_NAV_OFF_AZ)[0] + 4.0) < 1e-6,
+        "angular_z = -wz*8（与 ROS 方向相反）")
+    chk(struct.unpack_from("<H", r5, RM_NAV_OFF_CRC)[0] == crc16(r5[:RM_NAV_OFF_CRC]),
+        "rm 帧 CRC 落在 57..58")
+    badr = bytearray(r5)
+    badr[50] ^= 0xFF
+    chk(decode_rm_nav(bytes(badr)) is None, "rm 帧 CRC 坏帧被拒")
 
     print("混合字节流解析（四种帧同一 read 里到达）")
     pm = Parser()
