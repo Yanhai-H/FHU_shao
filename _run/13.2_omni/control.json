@@ -1,3 +1,4 @@
 {
-  "frame_mode": "omni"
+  "frame_mode": "omni",
+  "nav_fix_yaw": true
 }
