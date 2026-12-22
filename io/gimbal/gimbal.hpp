@@ -4,10 +4,13 @@
 #include <Eigen/Geometry>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 
 #include "serial/serial.h"
 #include "tools/thread_safe_queue.hpp"
@@ -25,9 +28,11 @@ struct __attribute__((packed)) GimbalToVision
   float pitch_vel;
   float bullet_speed;
   uint16_t bullet_count;  // 子弹累计发送次数
+  uint32_t timestamp_us;  // MCU DWT 单调微秒时间戳（us）
   uint16_t crc16;
 };
 
+static_assert(sizeof(GimbalToVision) == 47, "GimbalToVision 必须是 47 字节（含 timestamp_us）");
 static_assert(sizeof(GimbalToVision) <= 64);
 
 struct __attribute__((packed)) VisionToGimbal
@@ -94,31 +99,6 @@ struct __attribute__((packed)) VisionNavFrame
 
 static_assert(sizeof(VisionNavFrame) == 38, "VisionNavFrame 必须是 38 字节（协议固定）");
 
-/// 全向底盘合并帧（42 字节，帧头 'S','Y'）：在 38 B 的 vx/wz 之间插入 vy。
-///
-/// 4 轮全向轮（正方形四顶点）底盘需要 (vx, vy, wz) 三自由度，才能边走边保持车体
-/// 朝向不旋转；必须新增帧头 'S','Y'（长度 38→42 变了，继续用 'S','X' 会让旧固件
-/// 永久错位）。布局：0..26 与 'S','X' 完全一致，27 nav_mode，28 vx，32 vy，36 wz，
-/// 40..41 CRC（覆盖 0..39）。
-struct __attribute__((packed)) VisionNavOmniFrame
-{
-  uint8_t head[2] = {'S', 'Y'};
-  uint8_t mode;  // 云台：0 不控制 / 1 控云台 / 2 控云台+开火
-  float yaw;
-  float yaw_vel;
-  float yaw_acc;
-  float pitch;
-  float pitch_vel;
-  float pitch_acc;
-  uint8_t nav_mode;  // 底盘：0 停车 / 1 按 vx/vy/wz 走 / 2 急停
-  float vx;          // 前进 m/s（正=车体前）
-  float vy;          // 横移 m/s（正=车体左；全向轮）
-  float wz;          // 转向 rad/s（正=左转；不旋转模式恒 0）
-  uint16_t crc16;    // CRC-16/MCRF4XX，覆盖 0..39，小端
-};
-
-static_assert(sizeof(VisionNavOmniFrame) == 42, "VisionNavOmniFrame 必须是 42 字节（协议固定）");
-
 enum class GimbalMode
 {
   IDLE,        // 空闲
@@ -129,12 +109,23 @@ enum class GimbalMode
 
 struct GimbalState
 {
-  float yaw;
-  float yaw_vel;
-  float pitch;
-  float pitch_vel;
-  float bullet_speed;
-  uint16_t bullet_count;
+  float yaw = 0.0f;
+  float yaw_vel = 0.0f;
+  float pitch = 0.0f;
+  float pitch_vel = 0.0f;
+  float bullet_speed = 0.0f;
+  uint16_t bullet_count = 0;
+  uint32_t timestamp_us = 0;
+};
+
+struct GimbalSnapshot
+{
+  Eigen::Quaterniond q{1, 0, 0, 0};
+  GimbalState state{};
+  GimbalMode mode = GimbalMode::IDLE;
+  std::chrono::steady_clock::time_point rx_time{};
+  uint64_t rx_seq = 0;
+  double rx_hz = 0.0;
 };
 
 class Gimbal
@@ -150,9 +141,20 @@ public:
   Eigen::Quaterniond q(std::chrono::steady_clock::time_point t);
 
   /// 带超时的取姿态：timeout_ms 内没有新数据就返回 false（不永久阻塞）。
-  /// q() 内部是死等队列，后台线程一旦卡在里面，退出时 join 就会永远等下去。
+  /// 内部基于历史姿态环形缓冲按 t 做 slerp 插值，不再消费/丢弃边界帧。
   bool try_q(
     Eigen::Quaterniond & out, std::chrono::steady_clock::time_point t, int timeout_ms);
+
+  /// 非阻塞获取最新一帧的原子快照（四元数、状态、模式、时间戳、真实收包率）。
+  /// 启动后尚未收到过合法帧时返回 false。
+  bool latest(GimbalSnapshot & out) const;
+
+  /// 按指定时间戳 t（如相机曝光时刻 img_t）在历史姿态缓冲中二分查找并 slerp 插值。
+  /// 若从未收帧或链路已离线超过 max_age_s 返回 false；
+  /// 若 t 略晚于最新 IMU 帧，允许利用最近两帧角速度做最多 max_extrap_s 秒的安全外推。
+  bool query_q(
+    std::chrono::steady_clock::time_point t, Eigen::Quaterniond & out, double max_age_s = 0.3,
+    double max_extrap_s = 0.02) const;
 
   void send(
     bool control, bool fire, float yaw, float yaw_vel, float yaw_acc, float pitch, float pitch_vel,
@@ -172,34 +174,41 @@ public:
   /// g 里的 head/crc16 字段不参与打包（合并帧有自己的帧头和 CRC）。
   void send_combined(const VisionToGimbal & g, uint8_t nav_mode, float vx, float wz);
 
-  /// 全向底盘合并帧（42 字节，帧头 'S','Y'）：云台 + 导航(vx, vy, wz) 一次 write。
-  void send_combined_omni(
-    const VisionToGimbal & g, uint8_t nav_mode, float vx, float vy, float wz);
-
 private:
   serial::Serial serial_;
+  uint32_t baudrate_ = 115200;
 
   std::thread thread_;
   std::atomic<bool> quit_ = false;
   mutable std::mutex mutex_;
+  mutable std::condition_variable rx_cv_;
   std::mutex serial_mutex_;
 
   GimbalToVision rx_data_;
   VisionToGimbal tx_data_;
   NavToChassis tx_nav_data_;   // 独立缓冲：导航帧与云台帧各自算 CRC，互不影响
   VisionNavFrame tx_van_data_;  // 合并帧缓冲（与上面两个互不干扰，可同时存在）
-  VisionNavOmniFrame tx_van_omni_data_;  // 全向 42 B 合并帧缓冲
 
   GimbalMode mode_ = GimbalMode::IDLE;
   GimbalState state_;
-  tools::ThreadSafeQueue<std::tuple<Eigen::Quaterniond, std::chrono::steady_clock::time_point>>
+  std::chrono::steady_clock::time_point last_rx_time_{};
+  uint64_t rx_seq_ = 0;
+  double rx_hz_ = 0.0;
+  std::deque<std::pair<std::chrono::steady_clock::time_point, Eigen::Quaterniond>> history_;
+  tools::ThreadSafeQueue<
+    std::tuple<Eigen::Quaterniond, std::chrono::steady_clock::time_point>, true>
     queue_{1000};
 
-  /// 返回实际读到的字节数（不保证等于 size）。
-  /// 调用方必须用累积缓冲自己拼帧，不能把"读不满"当失败。
-  size_t read(uint8_t * buffer, size_t size);
+  /// 须在持有 mutex_ 时调用：从 history_ 中按 t 查找并 slerp 插值 / 短时外推。
+  bool query_q_locked(
+    std::chrono::steady_clock::time_point t, Eigen::Quaterniond & out, double max_age_s,
+    double max_extrap_s) const;
+
+  /// 返回实际读到的字节数（不保证等于 size）；io_error=true 表示串口抛出异常（如热拔插断开）。
+  size_t read(uint8_t * buffer, size_t size, bool & io_error);
   void read_thread();
-  void reconnect();};
+  void reconnect();
+};
 
 }  // namespace io
 
