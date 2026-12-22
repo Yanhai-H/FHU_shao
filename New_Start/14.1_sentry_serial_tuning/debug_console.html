@@ -81,7 +81,7 @@
 <body>
 <header>
   <h1>功能14.1 调试台 · 字节级</h1>
-  <span class="sub">29 B 下行 / 43 B 上行 · CRC-16/MCRF4XX · 可加字节</span>
+  <span class="sub">29 B 下行 / 47 B 上行 · CRC-16/MCRF4XX · 可加字节</span>
   <span style="flex:1"></span>
   <span class="pill" id="pillSerial"><span class="dot"></span>串口 <b>未连接</b></span>
   <span class="pill" id="pillCrc"><span class="dot"></span>CRC <b>—</b></span>
@@ -118,7 +118,7 @@
       或 <code>file://</code> 下打开。串口是独占的：<b>先停掉 sentry_noros</b> 再连，否则打不开。
     </div>
     <h2 style="margin-top:14px">最近上行帧</h2>
-    <div class="kv" id="lastUp"><div>—</div><div>还没有收到 43 B 帧</div></div>
+    <div class="kv" id="lastUp"><div>—</div><div>还没有收到 47 B 帧</div></div>
   </section>
 
   <!-- ============================ 中：字节编辑器 ============================ -->
@@ -126,7 +126,7 @@
     <h2>② 字节编辑器（加字节 / 改值）</h2>
     <div class="row">
       <button id="tplDown">云台 29 B</button>
-      <button id="tplUp">上报 43 B</button>
+      <button id="tplUp">上报 47 B</button>
       <button id="tplNav">导航 13 B</button>
       <button id="tplVan">合并 38 B</button>
       <button id="btnCrc">重算 CRC</button>
@@ -197,11 +197,11 @@
  * 与 elec_protocol.py / io/gimbal/gimbal.hpp 逐字节一致：
  *   CRC-16/MCRF4XX：反射多项式 0x8408、初值 0xFFFF、无终异或、小端存放
  *   下行 29 B：head[2] 'S','P' | mode u8 | yaw yaw_vel yaw_acc pitch pitch_vel pitch_acc (6×f32) | crc u16
- *   上行 43 B：head[2] | mode u8 | q[4] (w,x,y,z) | yaw yaw_vel pitch pitch_vel bullet_speed (5×f32)
- *              | bullet_count u16 | crc u16
+ *   上行 47 B：head[2] | mode u8 | q[4] (w,x,y,z) | yaw yaw_vel pitch pitch_vel bullet_speed (5×f32)
+ *              | bullet_count u16 | timestamp_us u32 | crc u16
  * ==========================================================================*/
 
-var DOWN_LEN = 29, UP_LEN = 43, HEAD = [0x53, 0x50];
+var DOWN_LEN = 29, UP_LEN = 47, HEAD = [0x53, 0x50];
 /* 独立的导航帧：'S','N' + mode + vx f32 + wz f32 + crc = 13 B
    （29 B 云台帧一个字都没动，两帧共存于同一条串口，靠帧头分流） */
 var NAV_LEN = 13, NAV_HEAD = [0x53, 0x4E];
@@ -235,6 +235,9 @@ function f32set(b, off, v) {
 function u16get(b, off) {
   return new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(off, true);
 }
+function u32get(b, off) {
+  return new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(off, true);
+}
 
 /* CRC 永远放在最后 2 字节；重算时覆盖 [0, len-2) */
 function fixCrc(b) {
@@ -259,13 +262,14 @@ function makeDown(mode, yaw, yawVel, yawAcc, pitch, pitchVel, pitchAcc) {
   return fixCrc(b);
 }
 
-function makeUp(mode, q, yaw, yawVel, pitch, pitchVel, speed, count) {
+function makeUp(mode, q, yaw, yawVel, pitch, pitchVel, speed, count, tsUs) {
   var b = new Uint8Array(UP_LEN);
   b[0] = HEAD[0]; b[1] = HEAD[1]; b[2] = mode & 0xFF;
   for (var i = 0; i < 4; i++) f32set(b, 3 + 4 * i, q[i]);
   f32set(b, 19, yaw); f32set(b, 23, yawVel); f32set(b, 27, pitch);
   f32set(b, 31, pitchVel); f32set(b, 35, speed);
   new DataView(b.buffer).setUint16(39, count & 0xFFFF, true);
+  new DataView(b.buffer).setUint32(41, (tsUs || 0) >>> 0, true);
   return fixCrc(b);
 }
 
@@ -299,7 +303,7 @@ function decodeNavFrame(b) {
 }
 
 /* 把一帧解释成 [{off, name, val, unit, kind}]，用于右侧面板。
- * 29 B → 标准下行 6 槽；43 B → 标准上行；其它长度 → 从偏移 3 起按 f32 铺，
+ * 29 B → 标准下行 6 槽；47 B → 标准上行；其它长度 → 从偏移 3 起按 f32 铺，
  * 剩余不足 4 B 的尾部单列（这就是"加字节"之后的样子）。 */
 function describe(b) {
   var out = [], deg = 57.29577951308232, i, off, bodyEnd = b.length - 2;
@@ -347,6 +351,7 @@ function describe(b) {
                  kind: "f32", deg: (upnm[i] === "yaw" || upnm[i] === "pitch") });
     }
     out.push({ off: 39, name: "bullet_count", val: u16get(b, 39), unit: "", kind: "u16" });
+    out.push({ off: 41, name: "timestamp_us", val: u32get(b, 41), unit: "us", kind: "u32" });
   } else {
     var n = 0;
     for (off = 3; off + 4 <= bodyEnd; off += 4) {
@@ -413,7 +418,8 @@ function decodeUpFrame(b) {
     q: q, q_norm: Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]),
     yaw: f32get(b, 19), yaw_vel: f32get(b, 23),
     pitch: f32get(b, 27), pitch_vel: f32get(b, 31),
-    bullet_speed: f32get(b, 35), bullet_count: u16get(b, 39)
+    bullet_speed: f32get(b, 35), bullet_count: u16get(b, 39),
+    timestamp_us: u32get(b, 41)
   };
 }
 
@@ -516,7 +522,7 @@ function renderGrid() {
 var FIELD_LABELS = { yaw: "偏航角", yaw_vel: "偏航角速度", yaw_acc: "偏航角加速度",
                      pitch: "俯仰角", pitch_vel: "俯仰速度", pitch_acc: "俯仰加速度",
                      "q.w": "四元数 w", "q.x": "四元数 x", "q.y": "四元数 y", "q.z": "四元数 z",
-                     bullet_speed: "弹速 m/s", bullet_count: "累计弹数", mode: "模式",
+                     bullet_speed: "弹速 m/s", bullet_count: "累计弹数", timestamp_us: "MCU 微秒时间戳（32 位，71.6min 回绕）", mode: "模式",
                      head: "帧头", crc16: "CRC", "尾部字节": "尾部（未被 CRC 覆盖之外的字节）" };
 
 function renderFields() {
@@ -545,7 +551,7 @@ function renderFields() {
         + '<td class="u">' + (r.unit || "") + '</td></tr>');
       continue;
     }
-    val = (r.kind === "u16") ? r.val : (+r.val).toFixed(6);
+    val = (r.kind === "u16" || r.kind === "u32") ? r.val : (+r.val).toFixed(6);
     html.push('<tr><td class="n" title="' + label + '">' + r.name + '</td>'
       + '<td><input type="number" step="0.01" data-off="' + r.off + '" data-kind="' + r.kind + '" value="' + val + '"></td>'
       + '<td class="u">' + (r.kind === "f32" ? (r.deg ? (+r.val * 57.29578).toFixed(2) + "°" : "f32@" + r.off) : "") + '</td></tr>');
@@ -557,6 +563,7 @@ function renderFields() {
       if (kind === "mode" || kind === "navmode") { state.bytes[2] = (+el.value) & 0xFF; }
       else if (isNaN(v)) { renderFields(); return; }
       else if (kind === "u16") { new DataView(state.bytes.buffer).setUint16(off, Math.round(v) & 0xFFFF, true); }
+      else if (kind === "u32") { new DataView(state.bytes.buffer).setUint32(off, (Math.round(v) >>> 0), true); }
       else { f32set(state.bytes, off, v); }
       touch(true);
     });
@@ -564,7 +571,7 @@ function renderFields() {
   var names = rows.filter(function (x) { return x.kind === "f32"; }).map(function (x) { return x.name; }).join(" · ");
   var mode0 = isNavHead(state.bytes) ? "按导航 13 B（'S','N'）解码：" :
       state.bytes.length === DOWN_LEN ? "按云台下行 29 B 解码：" :
-      state.bytes.length === UP_LEN ? "按上报 43 B 解码：" :
+      state.bytes.length === UP_LEN ? "按上报 47 B 解码：" :
       "非标准长度（" + state.bytes.length + " B），按 f32 铺：";
   $("structHint").textContent = mode0 + names + (crcOk(state.bytes) ? "" : "（CRC 现在不对，改完值会自动重算）");
 }
@@ -589,7 +596,7 @@ if (!("serial" in navigator)) {
 var upParser = new Parser(UP_LEN, decodeUpFrame);
 var navParser = new Parser(NAV_LEN, decodeNavFrame, NAV_HEAD);
 var vanParser = new Parser(VAN_LEN, decodeVanFrame, VAN_HEAD);   // 合并帧 'S','X'
-var upCount = 0, upBad = 0, upT0 = 0, vanCount = 0;
+var upCount = 0, upBad = 0, upT0 = 0, vanCount = 0, lastUpTs = 0;
 
 function onSerialChunk(u8) {
   if ($("logHexAll").checked) logLine("rx", "RX " + u8.length + "B: " + hexBytes(u8));
@@ -616,9 +623,16 @@ function showUp(f) {
   upCount++;
   var hz = 0, dt = (performance.now() - (upT0 || performance.now())) / 1000;
   if (dt > 0.5) hz = upCount / dt;
+  var gapMs = 0;
+  if (lastUpTs !== 0 && f.timestamp_us !== undefined) {
+    var dTs = (f.timestamp_us - lastUpTs) >>> 0;
+    if (dTs > 0 && dTs < 5000000) gapMs = dTs / 1000;
+  }
+  if (f.timestamp_us !== undefined) lastUpTs = f.timestamp_us;
   var el = $("lastUp");
   el.innerHTML =
       '<div>mode</div><div>' + f.mode + " · " + f.mode_str + '</div>'
+    + '<div>timestamp_us / Δ</div><div class="mono">' + (f.timestamp_us === undefined ? "--" : f.timestamp_us + " us / " + gapMs.toFixed(2) + " ms") + '</div>'
     + '<div>yaw / pitch</div><div class="mono">' + f.yaw.toFixed(4) + " rad / " + f.pitch.toFixed(4) + " rad"
     + ' <span style="color:var(--dim)">(' + (f.yaw * 57.29578).toFixed(2) + "° / " + (f.pitch * 57.29578).toFixed(2) + '°)</span></div>'
     + '<div>yaw_vel / pitch_vel</div><div class="mono">' + f.yaw_vel.toFixed(3) + " / " + f.pitch_vel.toFixed(3) + '</div>'
@@ -628,7 +642,7 @@ function showUp(f) {
   if (upCount % 10 === 1) {
     logLine("rx", "UP#" + upCount + " mode=" + f.mode_str + " yaw=" + (f.yaw * 57.29578).toFixed(2)
       + "° pitch=" + (f.pitch * 57.29578).toFixed(2) + "° v=" + f.bullet_speed.toFixed(2)
-      + " n=" + f.bullet_count + " |q|=" + f.q_norm.toFixed(5));
+      + " n=" + f.bullet_count + " ts=" + (f.timestamp_us === undefined ? "--" : f.timestamp_us + "us") + " |q|=" + f.q_norm.toFixed(5));
   }
 }
 
@@ -638,7 +652,7 @@ async function connectSerial() {
     var port = await navigator.serial.requestPort();
     await port.open({ baudRate: +$("baud").value, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
     state.serial = port;
-    upParser = new Parser(UP_LEN, decodeUpFrame); upCount = 0; upT0 = 0;
+    upParser = new Parser(UP_LEN, decodeUpFrame); upCount = 0; upT0 = 0; lastUpTs = 0;
     setPill("pillSerial", "ok", "串口 <b>" + $("baud").value + "</b>");
     $("btnSerial").textContent = "断开";
     logLine("nav", "串口已打开 @ " + $("baud").value + " 8N1（下行帧 " + state.bytes.length + " B）");
@@ -833,8 +847,8 @@ document.addEventListener("DOMContentLoaded", function () {
     logLine("nav", "载入导航 13 B 模板（'S','N' + mode + vx + wz + CRC）");
   });
   $("tplUp").addEventListener("click", function () {
-    state.bytes = makeUp(1, [1, 0, 0, 0], 0, 0, 0, 0, 22, 0); state.sel = -1; touch(false);
-    logLine("nav", "载入上行 43 B 模板");
+    state.bytes = makeUp(1, [1, 0, 0, 0], 0, 0, 0, 0, 22, 0, 1234567); state.sel = -1; touch(false);
+    logLine("nav", "载入上行 47 B 模板");
   });
   $("tplVan").addEventListener("click", function () {
     state.bytes = makeCombined(1, 0, 0, 0, -0.2, 0, 0, 1, 0.40, 0.00); state.sel = -1; touch(false);

@@ -266,6 +266,13 @@ def build_panels():
         "Indicator!lock": indicator("/sentry/target_lock", "LOCK", "----", "#1c7ed6", "#495057"),
         "Indicator!fire": indicator("/sentry/cmd_fire", "FIRE", "HOLD", "#e24b4a", "#3a3f4b", "bulb", 24),
 
+        # ---- 上行 47B MCU 时间戳 / 图像-IMU 时间对齐（功能13.1/14.1）
+        "Plot!imu": plot([
+            line("/sentry/imu_ts_gap_ms.data", "相邻帧 MCU 时间戳差 (ms)", "#4dabf7"),
+            line("/sentry/imu_age_ms.data", "上行帧到达年龄 (ms)", "#ffa94d"),
+            line("/sentry/rx_hz.data", "上行帧率 rx Hz", "#12b886"),
+            line("/sentry/q_img_sync.data", "图像时刻对齐 (1=命中)", "#e599f7"),
+        ], "ms / Hz", 12),
         # ---- 相机 USB 链路 / 帧率 / 带宽（功能13 相机面板；曝光/增益/吞吐/ROI 的实时调整在 tune.html）
         "Plot!cam": plot([
             line("/cam/capture_fps.data", "实测采集 fps", "#38d9a9"),
@@ -321,7 +328,7 @@ def build_tree():
         上 54%
           左列 40%: Image!ann (上 42%) / 3D!vision (下 58%)   ← tracker_part 左列同款
           中列 26%: Plot!pnp / RawMessages!pnp / RawMessages!cam ← PnP 距离 + 相机链路看板
-          右列 34%: Plot!perf / Plot!tx / Plot!cam           ← 性能 / 下发记账 / 相机链路
+          右列 34%: Plot!perf / Plot!tx / Plot!imu / Plot!cam ← 性能 / 下发 / 时间戳 / 相机链路
         中 20%  ← 一行四列：跟随误差 / 性能 / 下发 / 相机原图
         下 26%  ← 五个状态灯 + 视觉全量 RawMessages
         底 ~7%
@@ -329,7 +336,7 @@ def build_tree():
     # 上：三列（视觉 tracker 风格 + PnP 看板 + 性能/记账）
     col_a = ladder(["Image!ann", "3D!vision"], [42])
     col_b = ladder(["Plot!pnp", "RawMessages!pnp", "RawMessages!cam"], [40, 30])
-    col_c = ladder(["Plot!perf", "Plot!tx", "Plot!cam"], [36, 32])
+    col_c = ladder(["Plot!perf", "Plot!tx", "Plot!imu", "Plot!cam"], [30, 28, 28])
     top_right = split(col_b, col_c, "row", 26.0 / 60.0 * 100.0)
     top = split(col_a, top_right, "row", 40)
 

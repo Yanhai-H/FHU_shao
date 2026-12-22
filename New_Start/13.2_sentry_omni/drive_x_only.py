@@ -120,7 +120,7 @@ def main():
             now = time.monotonic()
             if now - t0 >= a.sec:
                 break
-            # 顺手把上行 43 B 读掉，避免串口接收缓冲堆满
+            # 顺手把上行 47 B 读掉，避免串口接收缓冲堆满
             try:
                 r, _, _ = select.select([fd], [], [], 0)
                 if r:

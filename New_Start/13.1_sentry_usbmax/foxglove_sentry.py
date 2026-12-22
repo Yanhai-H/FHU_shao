@@ -4,7 +4,7 @@
 
 零 ROS。输入各自独立，缺哪路哪路不出数（不补假值）：
 
-  UDP 9870  ← tools::Plotter（52 个字段，含装甲板 3D / 距离 / 四元数 / 通信统计 / 下发记账）
+  UDP 9870  ← tools::Plotter（全量字段，含装甲板 3D / 距离 / 四元数 / 通信统计 / 下发记账 / 47B MCU 时间戳）
   UDP 9874  ← 原图 JPEG 分片
   UDP 9875  ← 标注图 JPEG 分片
   yaml      ← 相机内参与安装矩阵，用于 3D 里的相机位姿
@@ -524,7 +524,14 @@ PLOT_TOPICS = [
     ("mode", "/sentry/mode", "0=IDLE 1=AUTO_AIM"),
     ("serial_ok", "/sentry/serial_ok", "串口是否在出帧"),
     ("camera_ok", "/sentry/camera_ok", "相机是否出图"),
-    ("rx_hz", "/sentry/rx_hz", "下行帧率"),
+    ("rx_hz", "/sentry/rx_hz", "下位机上行帧率（47B 帧，Gimbal 滑窗实测）"),
+    # ---- 功能13.1/14.1：上行 47B 的 MCU 时间戳与图像-IMU 时间对齐
+    ("imu_ts_valid", "/sentry/imu_ts_valid", "47B 时间戳有效（电控已填=1）"),
+    ("imu_ts_us", "/sentry/imu_ts_us", "MCU DWT 微秒时间戳（32 位，71.6min 回绕）"),
+    ("imu_ts_ms", "/sentry/imu_ts_ms", "MCU 时间戳换算 ms"),
+    ("imu_ts_gap_ms", "/sentry/imu_ts_gap_ms", "相邻上行帧 MCU 时间戳差 ms（重复帧=0）"),
+    ("imu_age_ms", "/sentry/imu_age_ms", "最近合法上行帧年龄 ms（-1=未收到）"),
+    ("q_img_sync", "/sentry/q_img_sync", "query_q(img_t) 命中=1 / 回退最新帧=0"),
     ("fps", "/sentry/fps", "主循环帧率"),
     # 只在出图时 ++（img_fps≈15Hz），阶梯上升。它走平 = 出图停了，
     # 这时候 tx_seq 平就不是下发的问题，别去看错地方。
@@ -1090,6 +1097,8 @@ def selftest(bridge, hub):
     demo = {
         "t": 1.0, "mode": 1, "mode_str": "AUTO_AIM", "serial_ok": True, "camera_ok": True,
         "rx_hz": 100.0, "bullet_speed": 22.0, "bullet_count": 12,
+        "imu_ts_valid": 1, "imu_ts_us": 1234567, "imu_ts_ms": 1234.567,
+        "imu_ts_gap_ms": 100.0, "imu_age_ms": 8.5, "q_img_sync": 1,
         "qw": 1.0, "qx": 0.0, "qy": 0.0, "qz": 0.0,
         "cqw": 1.0, "cqx": 0.0, "cqy": 0.0, "cqz": 0.0,
         "cam_x": 0.13, "cam_y": 0.0, "cam_z": 0.09,

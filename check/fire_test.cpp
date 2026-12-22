@@ -2,7 +2,7 @@
 ///
 /// 用途：验证「视觉 → 下位机 → 发射机构」这条开火链路是否通畅。
 /// 做法：以约 100Hz 持续下发云台指令，按固定节拍在 mode=1（控云台不开火）
-///       和 mode=2（控云台且开火）之间切换，同时观察 43B 上行帧里的
+///       和 mode=2（控云台且开火）之间切换，同时观察 47B (含 timestamp_us) 上行帧里的
 ///       bullet_count（子弹累计发送次数）是否随开火窗口增长：
 ///         - bullet_count 增长 → 下位机确实收到并执行了开火指令；
 ///         - bullet_count 不动   → 串口、供电、弹丸或电控 mode 解析有问题。
@@ -64,7 +64,7 @@ int main(int argc, char * argv[])
 
   tools::Plotter plotter;
 
-  // 构造函数会阻塞到收到第一帧 43B 上行帧，相当于等下位机上电同步
+  // 构造函数会阻塞到收到第一帧 47B (含 timestamp_us) 上行帧，相当于等下位机上电同步
   tools::logger()->info("[fire_test] 等待下位机上行帧...");
   io::Gimbal gimbal(config_path);
 

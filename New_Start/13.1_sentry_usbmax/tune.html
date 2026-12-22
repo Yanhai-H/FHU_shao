@@ -219,7 +219,7 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
     </div>
     <div class="card">
       <h2>导航与帧（通信频率）</h2>
-      <div class="gnote">下行可调：合并帧 38B 用 nav_rate_hz，非合并 29B 用 tx_rate_hz（0=跟图像帧）；上行 43B 由下位机固件决定，视觉侧只读（实时值见状态栏 rx_hz）。帧模式仅启动时决定</div>
+      <div class="gnote">下行可调：合并帧 38B 用 nav_rate_hz，非合并 29B 用 tx_rate_hz（0=跟图像帧）；上行 47B（含 MCU timestamp_us，DWT 微秒时间戳）由下位机固件决定，视觉侧只读（帧率/时间戳/对齐状态见状态栏 stImu）。帧模式仅启动时决定</div>
       <div id="g-nav"></div>
     </div>
     <div class="card">
@@ -633,6 +633,7 @@ const PRESETS = [
 const STATS = [
   { id:"stMode",   label:"模式", get:r => (r.mode_str || "--") + " (mode=" + r.mode + ")" },
   { id:"stFps",    label:"处理 fps / 接收 rx_hz", get:r => fmt2(r.fps) + " / " + fmt2(r.rx_hz) },
+  { id:"stImu", label:"IMU 时间戳 / 间隔 / 年龄 ms / 对齐", get:r => `${r.imu_ts_valid ? ((r.imu_ts_us ?? "--") + " us") : "无效"} / ${fmt2(r.imu_ts_gap_ms)} / ${fmt1(r.imu_age_ms)} / ${r.q_img_sync ? "图像时刻同步" : "回退最新帧"}` },
   { id:"stCost",   label:"耗时 yolo / loop ms", get:r => fmt1(r.yolo_ms) + " / " + fmt1(r.loop_ms) },
   { id:"stTarget", label:"目标数 / 锁定 / 距离 m", get:r => `${r.target_num ?? 0} / ${r.target_lock ? "锁定" : "未锁"} / ${fmt2(r.tg_dist ?? r.dist)}` },
   { id:"stAim",    label:"瞄准有效 / 开火 / 弹量", get:r => `${r.aim_valid ? "是" : "否"} / ${r.cmd_fire ? "开火" : "停"} / ${r.bullet_count ?? "--"}` },

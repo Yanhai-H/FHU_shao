@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
-"""功能14.1 可视化服务：功能7 的纯视觉版（无雷达、无导航，串口 43B/29B 协议）
+"""功能14.1 可视化服务：功能7 的纯视觉版（无雷达、无导航，串口 47B/29B 协议；47B 含 MCU timestamp_us）
 
 零 ROS，不依赖雷达/建图/导航。输入各自独立，缺哪路哪路不出数（不补假值）：
 
@@ -10,7 +10,7 @@
   yaml      ← 相机内参与安装矩阵，用于 3D 里的相机位姿
 
 通信协议（功能14 固定用这份，不走功能7 的 13B 导航帧 / 38B 合并帧）：
-  上行 43 B 'S','P'  GimbalToVision（电控 → 视觉：q[4] / yaw / pitch / 弹速 / 弹数）
+  上行 47 B 'S','P'  GimbalToVision（电控 → 视觉：q[4] / yaw / pitch / 弹速 / 弹数 / timestamp_us）
   下行 29 B 'S','P'  VisionToGimbal（视觉 → 电控：mode / yaw / pitch / 角速度 / 角加速度）
   见 io/gimbal/gimbal.hpp 与 elec_protocol.py
 
@@ -515,7 +515,14 @@ PLOT_TOPICS = [
     ("mode", "/sentry/mode", "0=IDLE 1=AUTO_AIM"),
     ("serial_ok", "/sentry/serial_ok", "串口是否在出帧"),
     ("camera_ok", "/sentry/camera_ok", "相机是否出图"),
-    ("rx_hz", "/sentry/rx_hz", "下行帧率"),
+    ("rx_hz", "/sentry/rx_hz", "下位机上行帧率（47B 帧，Gimbal 滑窗实测）"),
+    # ---- 功能13.1/14.1：上行 47B 的 MCU 时间戳与图像-IMU 时间对齐
+    ("imu_ts_valid", "/sentry/imu_ts_valid", "47B 时间戳有效（电控已填=1）"),
+    ("imu_ts_us", "/sentry/imu_ts_us", "MCU DWT 微秒时间戳（32 位，71.6min 回绕）"),
+    ("imu_ts_ms", "/sentry/imu_ts_ms", "MCU 时间戳换算 ms"),
+    ("imu_ts_gap_ms", "/sentry/imu_ts_gap_ms", "相邻上行帧 MCU 时间戳差 ms（重复帧=0）"),
+    ("imu_age_ms", "/sentry/imu_age_ms", "最近合法上行帧年龄 ms（-1=未收到）"),
+    ("q_img_sync", "/sentry/q_img_sync", "query_q(img_t) 命中=1 / 回退最新帧=0"),
     ("fps", "/sentry/fps", "主循环帧率"),
     # 只在出图时 ++（img_fps≈15Hz），阶梯上升。它走平 = 出图停了，
     # 这时候 tx_seq 平就不是下发的问题，别去看错地方。
@@ -802,7 +809,7 @@ def udp_reader(hub_bridge, port, kind, stop):
 
 def main():
     global VERBOSE
-    ap = argparse.ArgumentParser(description="功能14.1 可视化服务（纯视觉，无雷达，43B/29B 串口协议）")
+    ap = argparse.ArgumentParser(description="功能14.1 可视化服务（纯视觉，无雷达，47B/29B 串口协议）")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--ws-port", type=int, default=8765)
     ap.add_argument("--plot-port", type=int, default=9870)
@@ -871,7 +878,7 @@ def main():
         threading.Thread(target=udp_reader, args=(bridge, port, kind, stop), daemon=True).start()
 
     log("就绪：Foxglove 打开 ws://%s:%d" % (args.host, ws.port))
-    log("通信: 上行 43 B 'S','P' (GimbalToVision) / 下行 29 B 'S','P' (VisionToGimbal)；无雷达、无导航帧")
+    log("通信: 上行 47 B 'S','P' (GimbalToVision，含 timestamp_us) / 下行 29 B 'S','P' (VisionToGimbal)；无雷达、无导航帧")
     log("控制文件: %s（Publish 面板发 /tuning 即可热调参）" % os.path.abspath(args.control))
     log("判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic")
     t_last = time.time()
@@ -944,6 +951,8 @@ def selftest(bridge, hub):
     demo = {
         "t": 1.0, "mode": 1, "mode_str": "AUTO_AIM", "serial_ok": True, "camera_ok": True,
         "rx_hz": 100.0, "bullet_speed": 22.0, "bullet_count": 12,
+        "imu_ts_valid": 1, "imu_ts_us": 1234567, "imu_ts_ms": 1234.567,
+        "imu_ts_gap_ms": 100.0, "imu_age_ms": 8.5, "q_img_sync": 1,
         "qw": 1.0, "qx": 0.0, "qy": 0.0, "qz": 0.0,
         "cqw": 1.0, "cqx": 0.0, "cqy": 0.0, "cqz": 0.0,
         "cam_x": 0.13, "cam_y": 0.0, "cam_z": 0.09,

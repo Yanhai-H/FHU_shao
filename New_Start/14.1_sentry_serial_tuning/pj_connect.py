@@ -12,7 +12,7 @@
   里的端口 + token，HTTP POST /mcp）让它：
     1) 启动/复用 Foxglove Bridge 流，连 ws://127.0.0.1:<pj_ws_port>
     2) 等 /sentry/raw 出现
-    3) 用 plot_tab 建 5 个曲线页签（航向预测跟随/检测与预测位置/卡尔曼距离/通信打弹延迟/相机）
+    3) 用 plot_tab 建 6 个曲线页签（航向预测跟随/检测与预测位置/卡尔曼距离/通信打弹延迟/IMU时间戳对齐/相机）
 
 用法（一般由 start.sh 自动调用；也可单独跑）：
   /usr/bin/python3 New_Start/14.1_sentry_serial_tuning/pj_connect.py --ws-port 8767 --launch
@@ -389,6 +389,10 @@ TABS = [
         "delay_s", "pred_dt_s", "fly_s",
         "tx_seq", "tx_sent", "tx_mode",
         "bullet_speed", "bullet_count", "cmd_fire", "aim_valid",
+    ]),
+    ("time", "IMU 时间戳与对齐", [
+        "imu_ts_gap_ms", "imu_age_ms", "rx_hz", "q_img_sync", "imu_ts_valid",
+        "tx_age_ms", "loop_ms", "fps",
     ]),
     ("cam", "相机与 USB", [
         "cam_exposure_ms", "cam_gain", "cam_capture_fps", "cam_bandwidth_mbs",

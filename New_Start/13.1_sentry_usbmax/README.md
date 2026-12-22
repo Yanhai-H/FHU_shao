@@ -6,7 +6,7 @@
 >
 > 基于功能 13（视觉 + 相机 USB 传输优化）和功能 7（雷达建图 / 导航 / Foxglove 可视化）：
 > 在功能 13 的基础上增加 **sentry.yaml 全参数热覆盖**、**启动项覆盖**、**卡尔曼预测计算/推荐**、
-> **预建地图导入与运行时地图管理**、**PlotJuggler 4 实时曲线（5 页签）** 以及 **调参页可选图像/二值化预览与帧率**。
+> **预建地图导入与运行时地图管理**、**PlotJuggler 4 实时曲线（6 页签）** 以及 **调参页可选图像/二值化预览与帧率**。
 >
 > 与功能 7 / 13 / 14 的运行目录隔离，但 `9870 / 9874 / 9875`（C++ 写死）不能同时跑两个哨兵进程。
 
@@ -315,9 +315,9 @@ USB 协商速率/代数/链路/吞吐上限、曝光/增益/像素格式等。
 
 ### 3.3 Foxglove 面板
 
-- 布局：`Youhua.json`（推荐，23 个面板，由 `make_layout.py` 生成并校验）或 `layout.json`。
+- 布局：`Youhua.json`（推荐，24 个面板，由 `make_layout.py` 生成并校验）或 `layout.json`。
   Foxglove 中 **Layouts → Import from file** 导入，数据源连 `ws://127.0.0.1:<端口>`；
-  13.1 在功能 7 的 21 个面板基础上新增 `Plot!cam`（采集 fps / 生效上限 / 设定 / 带宽）和
+  13.1 在功能 7 的 21 个面板基础上新增 `Plot!cam`（采集 fps / 生效上限 / 设定 / 带宽）、`Plot!imu`（47B MCU 时间戳间隔 / 到达年龄 / 帧率 / 图像-IMU 对齐）和
   `RawMessages!cam`（`/cam/stats` 全量 JSON）；含建图面板 `3D!map`（双击地面设目的地）、
   `Image!map`、`Plot!lidar`、`Plot!pose`、`Plot!nav`、`Indicator!lidar`、`RawMessages!nav` 等。
 - 也可在 Foxglove Publish 面板直接发：
@@ -342,12 +342,12 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13.1_usbmax/control.js
 `start.sh` 在交互终端会询问：
 
 ```text
-启动 PlotJuggler 4 并自动连接（5 个曲线页签）？[y/N]
+启动 PlotJuggler 4 并自动连接（6 个曲线页签）？[y/N]
 ```
 
 输入 `y` 或加 `--plotjuggler` / `--pj`：若 PlotJuggler 没开则自动启动 `plotjuggler4 --mcp`，
 通过其 **Foxglove Bridge** 插件连接 `ws://127.0.0.1:<pj端口>`（默认 8767，被占自动顺延，实际端口写
-`_run/13.1_usbmax/pj_ws_port`），并自动建 5 个曲线页签：
+`_run/13.1_usbmax/pj_ws_port`），并自动建 6 个曲线页签：
 
 | 页签 | 主要曲线 |
 |---|---|
@@ -355,6 +355,7 @@ echo '{"camera":{"max_fps":0,"throughput_mbs":0}}' > _run/13.1_usbmax/control.js
 | **检测位置与预测位置** | `pnp_world_x/y/z`、`pnp_gimbal_x/y/z`（PnP 检测位置）、`tg_x/y/z`（EKF 目标中心）、`aim_x/y/z`（预测瞄准点）、`pnp_count / target_lock` |
 | **卡尔曼 / 距离** | `target_num / target_lock / armor_count / tg_x/y/z / tg_vx/vy/vz / tg_yaw / tg_w / tg_r / tg_dist / pnp_dist / pnp_gimbal_dist`（`tg_*` 只在有目标时由 C++ 输出，无目标时先缺这几条，有目标后可重跑 `pj_connect.py` 补齐） |
 | **通信与打弹延迟** | `rx_hz / fps / loop_ms / yolo_ms / tx_age_ms / delay_s / pred_dt_s / fly_s / tx_seq / tx_sent / nav_vx / nav_wz / nav_age_ms / bullet_speed / bullet_count / cmd_fire / aim_valid` |
+| **IMU 时间戳与对齐** | `imu_ts_gap_ms / imu_age_ms / rx_hz / q_img_sync / imu_ts_valid / tx_age_ms / loop_ms / fps`（上行 47B 的 MCU 时间戳间隔、帧到达年龄、图像采集时刻 `query_q(img_t)` 是否命中；原始 `imu_ts_us` 见 `/sentry/raw` 与调参页状态栏） |
 | **相机与 USB** | `cam_exposure_ms / cam_gain / cam_capture_fps / cam_bandwidth_mbs / cam_tp_limit / cam_fps_result / cam_fps_set / cam_usb_mbps / cam_link_mbps / cam_width / cam_height` |
 
 ### 实现说明
@@ -453,11 +454,11 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | `tune.html` | 全参数实时调参页面：34 项 `control.json` + 30 项 yaml 热覆盖 + 启动项覆盖 + 卡尔曼预测/推荐 + 预设 + 导出 YAML + 可选原始/二值化图像预览与原始/YOLO 反馈帧率 + **地图管理**（导入/改文件夹/清除） |
 | `tune131_bridge.py` | 调参服务薄封装：复用 `foxglove_sentry.py`，补「写前重读磁盘 + `tune_schema` 校验 + `/tuning/state` 4Hz 广播（含 `map` 状态）」；`--pj-ws-port` 另开 PlotJuggler 专用精简 WS 端（只发 `/sentry/raw`，10Hz 数值字段） |
 | `tune_schema.py` | `control.json` / `yaml` / 启动项字段类型校验与清洗（不夹紧） |
-| `pj_connect.py` | PlotJuggler 4 适配：MCP 连接/建 5 页签/停流；写流缓冲 999s；`--freeze/--resume` 自动点暂停流按钮；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |
+| `pj_connect.py` | PlotJuggler 4 适配：MCP 连接/建 6 页签/停流；写流缓冲 999s；`--freeze/--resume` 自动点暂停流按钮；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |
 | `gen_config.py` | 生成 `_run/13.1_usbmax/sentry.run.yaml`（补 `com_port`、设备改 CPU、写默认 `usb_*`、合并 `startup_overrides.yaml`） |
 | `foxglove_sentry.py` | 可视化桥接：UDP 9870/9874/9875 + 雷达点云/建图/导航 + 相机统计 → Foxglove WS；`/tuning`、`/camera/tune`、`/nav/goal`、`/map/control` 等 publish 入口 |
 | `viewer.html` | 功能 7 查看器（含标注图/原图/**二值化图**/栅格图四路图像）+「相机传输 / USB 链路」调参面板（吞吐/帧率/ROI） |
-| `make_layout.py` | 生成 `Youhua.json`（23 个面板，含 `3D!map`、`Image!map`、`Plot!cam`、`RawMessages!cam` 等）并校验 |
+| `make_layout.py` | 生成 `Youhua.json`（24 个面板，含 `3D!map`、`Image!map`、`Plot!cam`、`Plot!imu`（上行 47B 时间戳/对齐）、`RawMessages!cam` 等）并校验 |
 | `Youhua.json` / `layout.json` | Foxglove 布局（**Layouts → Import from file**） |
 | `maps/my_map.yaml` + `maps/my_map.pgm` | 13.1 默认预建地图（ROS map_server 格式；`--maps-dir`/`--map` 可换，运行时可在 `tune.html` 导入/清除，`--no-map` 一直扫描） |
 | `slam2d.py` | Mapper（在线建图 + 预建地图加载/静态 ICP 定位 + `scan_only` 一直扫描 + `clear`）+ A* 与路径跟踪 Navigator |

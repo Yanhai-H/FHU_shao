@@ -1,43 +1,44 @@
-[v14] 功能14.1 调参（43B 上行/29B 下行）：/tuning（含 yaml 段）、/camera/tune、/startup 写入经 tune_schema 校验；/tuning/state 以 4Hz 广播
+[v14] 功能14.1 调参（47B 含时间戳上行/29B 下行）：/tuning（含 yaml 段）、/camera/tune、/startup 写入经 tune_schema 校验；/tuning/state 以 4Hz 广播
 [v14] 通道描述：/sentry/raw=(空)，/sentry/pnp=(空)，/cam/stats=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate
 [v14] Foxglove WebSocket: ws://127.0.0.1:8765
-[v14] Foxglove WebSocket: ws://127.0.0.1:8767
-[v14] PlotJuggler 专用 WS: ws://127.0.0.1:8767（只发 /sentry/raw，PlotJuggler → Foxglove Bridge 连它）
 [v14] UDP 9870 已绑定（plot）
 [v14] UDP 9874 已绑定（raw）
 [v14] 就绪：Foxglove 打开 ws://127.0.0.1:8765
-[v14] 通信: 上行 43 B 'S','P' (GimbalToVision) / 下行 29 B 'S','P' (VisionToGimbal)；无雷达、无导航帧
+[v14] 通信: 上行 47 B 'S','P' (GimbalToVision，含 timestamp_us) / 下行 29 B 'S','P' (VisionToGimbal)；无雷达、无导航帧
 [v14] 控制文件: /home/feihu/sp_vision_25/_run/14.1_serial/control.json（Publish 面板发 /tuning 即可热调参）
 [v14] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
 [v14] UDP 9875 已绑定（ann）
-[v14] 统计: plot=221 img=52/52 客户端=0 通道=46 图像订阅=0
-[v14] + 客户端 127.0.0.1:43638（共 1）
-[v14]   127.0.0.1 订阅 1 路（新增 1）：/sentry/raw
-[v14]   127.0.0.1 订阅 1 路（新增 1）：/sentry/raw
-[v14] 统计: plot=801 img=188/188 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=1362 img=325/325 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=1928 img=461/461 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=2495 img=598/598 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=3063 img=735/734 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=3639 img=871/871 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=4214 img=1007/1007 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=4780 img=1142/1142 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=5350 img=1279/1279 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=5925 img=1415/1415 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=6501 img=1551/1551 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=7077 img=1689/1689 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=7644 img=1825/1825 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=8220 img=1963/1962 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=8784 img=2099/2099 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=9351 img=2235/2235 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=9919 img=2374/2374 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=10482 img=2514/2514 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=11049 img=2653/2653 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=11605 img=2794/2794 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=12167 img=2932/2932 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=12729 img=3072/3072 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=13133 img=3213/3213 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=13281 img=3361/3361 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=13429 img=3509/3509 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=13577 img=3657/3657 客户端=0 通道=46 图像订阅=0
-[v14] 统计: plot=13596 img=3676/3676 客户端=0 通道=46 图像订阅=0
+[v14] + 客户端 127.0.0.1:60592（共 1）
+[v14]   127.0.0.1 订阅 2 路（新增 2）：/sentry/raw, /tuning/state
+[v14] + 客户端 127.0.0.1:60606（共 2）
+[v14]   127.0.0.1 订阅 14 路（新增 14）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw
+[v14]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
+[v14]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
+[v14] [!] 链路是通的（已收到 228 帧），但 C++ 报 camera_ok=0
+[v14] [!]   → 画面是**占位图**（深色底 + 'NO CAMERA' / 'NO FRAME' 文字），
+[v14] [!]     不是相机画面。占位图也会按 img_fps 正常推送，所以面板不空但没内容。
+[v14] [!]   修：插好相机后看 C++ 日志里 'Not found camera!' 是否消失；
+[v14] [!]       或者按相机型号用 start_hik.sh（海康）/ 改 configs 的 camera_name
+[v14] 统计: plot=143 img=143/143 客户端=2 通道=52 图像订阅=2
+[v14] 调参 已写入 ← /tuning [(camera)]
+[v14] 调参 已写入 ← /tuning [(camera)]
+[v14] 调参 已写入 ← /tuning [(camera)]
+[v14] 调参 已写入 ← /tuning [(camera)]
+[v14] 调参 已写入 ← /tuning [(camera)]
+[v14] 调参 已写入 ← /tuning [(camera)]
+[v14] 统计: plot=291 img=291/290 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=438 img=438/438 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=586 img=586/586 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=734 img=734/734 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=882 img=882/882 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=1030 img=1030/1030 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=1178 img=1178/1178 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=1326 img=1326/1326 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=1474 img=1474/1474 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=1622 img=1622/1622 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=1770 img=1770/1770 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=1918 img=1917/1917 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=2065 img=2065/2065 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=2213 img=2213/2213 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=2361 img=2361/2361 客户端=2 通道=52 图像订阅=2
+[v14] 统计: plot=2509 img=2509/2509 客户端=2 通道=52 图像订阅=2

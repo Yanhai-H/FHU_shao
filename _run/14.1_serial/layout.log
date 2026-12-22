@@ -1,4 +1,4 @@
-已生成 /home/feihu/sp_vision_25/New_Start/14.1_sentry_serial_tuning/layout.json（16 个面板）
+已生成 /home/feihu/sp_vision_25/New_Start/14.1_sentry_serial_tuning/layout.json（17 个面板）
   - 3D!vision
   - Image!raw
   - Image!ann
@@ -11,6 +11,7 @@
   - Indicator!ser
   - Indicator!lock
   - Indicator!fire
+  - Plot!imu
   - Plot!cam
   - RawMessages!raw
   - RawMessages!pnp

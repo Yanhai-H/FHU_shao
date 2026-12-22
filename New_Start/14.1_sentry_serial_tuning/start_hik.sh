@@ -2,7 +2,7 @@
 # =============================================================================
 # 功能14.1 · 海康相机专用一键启动（start_hik.sh）
 #
-# 功能14（纯视觉、无雷达/无导航、43B 上行 / 29B 下行） + 13.1 调参体系（tune141_bridge / tune.html / 启动项 / PlotJuggler）
+# 功能14（纯视觉、无雷达/无导航、47B（含时间戳）上行 / 29B 下行） + 13.1 调参体系（tune141_bridge / tune.html / 启动项 / PlotJuggler）
 #
 # 与 start.sh 的区别只有"相机这一段"，其余流程一致：
 #   1. 只认海康 MVS，显式把 /opt/MVS/lib/64 放进 LD_LIBRARY_PATH
@@ -446,7 +446,7 @@ sec "7. 启动哨兵"
 ARGS=("$CFG_RUN")
 [ "$USE_CAMERA" -eq 0 ] && ARGS+=(--no-camera)
 [ "$USE_SERIAL" -eq 0 ] && ARGS+=(--no-serial)
-# 功能14.1 固定 43B/29B 协议：没有导航链路 → 只发 29B 'S','P' 云台帧（不发 13B 导航帧/38B 合并帧）
+# 功能14.1 固定 47B(含时间戳)/29B 协议：没有导航链路 → 只发 29B 'S','P' 云台帧（不发 13B 导航帧/38B 合并帧）
 ARGS+=("--control=$RUN/control.json")
 ARGS+=("--nav-port=0")
 [ ${#EXTRA[@]} -gt 0 ] && ARGS+=("${EXTRA[@]}")

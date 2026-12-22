@@ -379,6 +379,50 @@
       "fontSize": 24,
       "style": "bulb"
     },
+    "Plot!imu": {
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "xAxisVal": "timestamp",
+      "xAxisLabel": "时间",
+      "isSynced": true,
+      "followingViewWidth": 12,
+      "playbackBarPosition": "right",
+      "paths": [
+        {
+          "value": "/sentry/imu_ts_gap_ms.data",
+          "enabled": true,
+          "label": "相邻帧 MCU 时间戳差 (ms)",
+          "color": "#4dabf7",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/imu_age_ms.data",
+          "enabled": true,
+          "label": "上行帧到达年龄 (ms)",
+          "color": "#ffa94d",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/rx_hz.data",
+          "enabled": true,
+          "label": "上行帧率 rx Hz",
+          "color": "#12b886",
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/sentry/q_img_sync.data",
+          "enabled": true,
+          "label": "图像时刻对齐 (1=命中)",
+          "color": "#e599f7",
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "yAxisLabel": "ms / Hz",
+      "legend": {
+        "position": "floating"
+      }
+    },
     "Plot!cam": {
       "showXAxisLabels": true,
       "showYAxisLabels": true,
@@ -477,12 +521,17 @@
           "first": "Plot!perf",
           "second": {
             "first": "Plot!tx",
-            "second": "Plot!cam",
+            "second": {
+              "first": "Plot!imu",
+              "second": "Plot!cam",
+              "direction": "column",
+              "splitPercentage": 28
+            },
             "direction": "column",
-            "splitPercentage": 32
+            "splitPercentage": 28
           },
           "direction": "column",
-          "splitPercentage": 36
+          "splitPercentage": 30
         },
         "direction": "row",
         "splitPercentage": 43.333333333333336

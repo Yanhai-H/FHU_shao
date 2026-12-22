@@ -353,6 +353,13 @@ def build_panels():
             line("/sentry/tx_seq.data", "下发包号 tx_seq", "#e599f7"),
             line("/sentry/rx_hz.data", "上行速率 rx Hz", "#12b886"),
         ], "计数 / Hz", 12),
+        # ---- 上行 47B MCU 时间戳 / 图像-IMU 时间对齐（功能13.1/14.1）
+        "Plot!imu": plot([
+            line("/sentry/imu_ts_gap_ms.data", "相邻帧 MCU 时间戳差 (ms)", "#4dabf7"),
+            line("/sentry/imu_age_ms.data", "上行帧到达年龄 (ms)", "#ffa94d"),
+            line("/sentry/rx_hz.data", "上行帧率 rx Hz", "#12b886"),
+            line("/sentry/q_img_sync.data", "图像时刻对齐 (1=命中)", "#e599f7"),
+        ], "ms / Hz", 12),
         # ---- 功能13：相机采集帧率（实测 vs 相机生效上限 vs 设定值）
         "Plot!cam": plot([
             line("/cam/capture_fps.data", "实测采集 fps", "#38d9a9"),
@@ -419,7 +426,7 @@ def build_tree():
           中列 26%: Plot!pnp (上 46%) / RawMessages!pnp (下 54%) ← PnP 距离主看板
           右列 34%: 3D!map (上 58%) / Image!map (下 42%)      ← 雷达保留
         中 20%  ← 一行四张曲线：雷达 / 位姿 / 导航 / 视觉
-        下 26%  ← 一行三张：性能 / 下发 / 相机原图
+        下 26%  ← 一行五张：性能 / 下发 / IMU 时间戳 / 相机曲线 / 相机原图
         底 ~7%  ← 六个状态灯 + 三路 RawMessages
     """
     # 上：三列（视觉 tracker 风格 + PnP 看板 + 雷达）
@@ -432,7 +439,7 @@ def build_tree():
     # 中：曲线一行四列 + 一行三列
     plots_a = row_of(["Plot!lidar", "Plot!pose", "Plot!nav", "Plot!sentry"])
     # 功能13：第二行加入相机帧率/带宽曲线
-    plots_b = row_of(["Plot!perf", "Plot!tx", "Plot!cam", "Image!raw"])
+    plots_b = row_of(["Plot!perf", "Plot!tx", "Plot!imu", "Plot!cam", "Image!raw"])
     plots = split(plots_a, plots_b, "column", 50)
 
     status = row_of(["Indicator!lidar", "Indicator!mode", "Indicator!cam",

@@ -7,7 +7,7 @@
 
 协议（io/gimbal/gimbal.hpp，__attribute__((packed))，小端）：
 
-  GimbalToVision  43 字节（下位机 -> 视觉）
+  GimbalToVision  47 字节（下位机 -> 视觉）
     off  0  char[2]  head = 'S','P'
     off  2  uint8    mode      0 空闲 1 自瞄 2 小符 3 大符
     off  3  float[4] q          w x y z
@@ -17,7 +17,8 @@
     off 31  float    pitch_vel  度/秒
     off 35  float    bullet_speed
     off 39  uint16   bullet_count
-    off 41  uint16   crc16      CRC-16/0x8408 init 0xFFFF，小端
+    off 41  uint32   timestamp_us  MCU DWT 单调微秒时间戳（约 71.6min 回绕）
+    off 45  uint16   crc16      CRC-16/0x8408 init 0xFFFF，小端
 
   VisionToGimbal  29 字节（视觉 -> 下位机）
     off  0  char[2]  head = 'S','P'
@@ -40,7 +41,7 @@ build/gimbal_test 用的就是 115200。接真机前请先实测：
 
     stty -F /dev/gimbal -a | grep -o 'speed [0-9]*'
 
-带宽参考：43 字节约 3.7 ms(115200) / 44.8 ms(9600)，双向合计随之差 12 倍。
+带宽参考：47 字节约 4.1 ms(115200) / 49 ms(9600)，双向合计随之差 12 倍。
 115200 下 --hz 可以到 100+，9600 下不要超过 13。
 
 用法：
@@ -83,7 +84,7 @@ import sys
 import termios
 import time
 
-G2V_SIZE = 43
+G2V_SIZE = 47
 V2G_SIZE = 29
 HEAD = b"SP"
 
@@ -112,13 +113,15 @@ def crc16(data):
 
 # ---------------------------------------------------------------- 帧编解码
 
-def pack_g2v(mode, q, yaw, yaw_vel, pitch, pitch_vel, bullet_speed, bullet_count):
+def pack_g2v(mode, q, yaw, yaw_vel, pitch, pitch_vel, bullet_speed, bullet_count,
+             timestamp_us=0):
     body = struct.pack(
-        "<2sB4f5fH",
+        "<2sB4f5fHI",
         HEAD, mode & 0xFF,
         q[0], q[1], q[2], q[3],
         yaw, yaw_vel, pitch, pitch_vel, bullet_speed,
         bullet_count & 0xFFFF,
+        timestamp_us & 0xFFFFFFFF,
     )
     assert len(body) == G2V_SIZE - 2, len(body)
     return body + struct.pack("<H", crc16(body))
@@ -303,9 +306,12 @@ class Sim:
 
     def send_tx(self, fd):
         q = quat_from_ypr(self.yaw, self.pitch)
+        ts_us = int(self.t * 1e6) & 0xFFFFFFFF  # 模拟 MCU DWT 微秒时间戳
+        self._ts_us = ts_us
         frame = pack_g2v(
             self.args.mode, q, self.yaw, self.yaw_vel,
-            self.pitch, self.pitch_vel, self.bullet_speed, self.bullet_count)
+            self.pitch, self.pitch_vel, self.bullet_speed, self.bullet_count,
+            ts_us)
         if fd is None:
             self.n_tx += 1
             return
@@ -353,6 +359,7 @@ class Sim:
             "g_qy": round(q[2], 5), "g_qz": round(q[3], 5),
             "g_bullet_speed": round(self.bullet_speed, 3),
             "g_bullet_count": self.bullet_count,
+            "g_ts_us": getattr(self, "_ts_us", 0),
             "g_mode": self.args.mode,
         })
 
@@ -450,7 +457,7 @@ def main():
     except Exception:
         pass
     p = argparse.ArgumentParser(
-        description="MicroUSB 虚拟串口下位机模拟器（io::Gimbal 43/29 字节帧）",
+        description="MicroUSB 虚拟串口下位机模拟器（io::Gimbal 47/29 字节帧）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="示例：\n"
                "  /usr/bin/python3 tools/sim_gimbal.py --port /dev/gimbal\n"

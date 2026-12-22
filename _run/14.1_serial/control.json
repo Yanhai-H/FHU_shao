@@ -2,7 +2,7 @@
   "tx_rate_hz": 60,
   "camera": {
     "exposure_ms": 24.0,
-    "gain": 32.9
+    "gain": 32.1
   },
   "ekf_accel_var": 680.0,
   "ekf_angular_var": 951.0,

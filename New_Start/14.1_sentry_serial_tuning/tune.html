@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>功能14.1 · Sentry 实时调参（全 yaml + 卡尔曼 · 43B/29B 串口）</title>
+<title>功能14.1 · Sentry 实时调参（全 yaml + 卡尔曼 · 47B(含时间戳)/29B 串口）</title>
 <style>
 * { box-sizing: border-box; }
 :root {
@@ -128,7 +128,7 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
 </head>
 <body>
 <header>
-  <h1>功能14.1 · Sentry 实时调参（全 yaml + 卡尔曼 · 43B/29B 串口）</h1>
+  <h1>功能14.1 · Sentry 实时调参（全 yaml + 卡尔曼 · 47B(含时间戳)/29B 串口）</h1>
   <input id="wsUrl" value="ws://127.0.0.1:8765" spellcheck="false">
   <button id="btnConn" class="primary">断开</button>
   <span class="pill" id="pillWs"><span class="dot"></span><b>未连接</b></span>
@@ -147,6 +147,7 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
 
   <div class="card imgcard" id="imgCard">
     <h2>实时图像预览（可选：原始图像 / 二值化图像）与帧率</h2>
+    <div class="gnote">串口协议：上行 47 B（含 MCU DWT 微秒时间戳 timestamp_us，视觉侧按图像采集时刻 img_t 做姿态插值；帧率/时间戳/对齐状态见顶部状态栏 stImu），下行 29 B 云台帧。</div>
     <div class="gnote">默认关闭（不订阅、不占带宽）；打开后才订阅对应通道。原始图像 = /camera/raw（C++ img_fps 节拍）；二值化图像 = /camera/binary（桥接按当前生效 threshold：control.json 的 yaml 覆盖优先，否则运行 yaml，用 BGR2GRAY + THRESHOLD_BINARY 现算）。“YOLO 反馈帧率” = /sentry/raw 实测频率（主循环/推理回传），与图像帧率独立。</div>
     <div class="imgtools">
       <button class="imgtog" id="btnImgRaw" data-on="0" aria-pressed="false"><span class="led"></span><span id="txtImgRaw">原始图像：关</span></button>
@@ -577,6 +578,7 @@ const PRESETS = [
 const STATS = [
   { id:"stMode",   label:"模式", get:r => (r.mode_str || "--") + " (mode=" + r.mode + ")" },
   { id:"stFps",    label:"处理 fps / 接收 rx_hz", get:r => fmt2(r.fps) + " / " + fmt2(r.rx_hz) },
+  { id:"stImu", label:"IMU 时间戳 / 间隔 / 年龄 ms / 对齐", get:r => `${r.imu_ts_valid ? ((r.imu_ts_us ?? "--") + " us") : "无效"} / ${fmt2(r.imu_ts_gap_ms)} / ${fmt1(r.imu_age_ms)} / ${r.q_img_sync ? "图像时刻同步" : "回退最新帧"}` },
   { id:"stCost",   label:"耗时 yolo / loop ms", get:r => fmt1(r.yolo_ms) + " / " + fmt1(r.loop_ms) },
   { id:"stTarget", label:"目标数 / 锁定 / 距离 m", get:r => `${r.target_num ?? 0} / ${r.target_lock ? "锁定" : "未锁"} / ${fmt2(r.tg_dist ?? r.dist)}` },
   { id:"stAim",    label:"瞄准有效 / 开火 / 弹量", get:r => `${r.aim_valid ? "是" : "否"} / ${r.cmd_fire ? "开火" : "停"} / ${r.bullet_count ?? "--"}` },

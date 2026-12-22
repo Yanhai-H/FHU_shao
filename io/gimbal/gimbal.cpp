@@ -354,6 +354,34 @@ void Gimbal::send_combined(const VisionToGimbal & g, uint8_t nav_mode, float vx,
   }
 }
 
+void Gimbal::send_combined_omni(
+  const VisionToGimbal & g, uint8_t nav_mode, float vx, float vy, float wz)
+{
+  std::lock_guard<std::mutex> lock(serial_mutex_);
+  if (!serial_.isOpen()) return;
+  tx_van_omni_data_.mode = g.mode;
+  tx_van_omni_data_.yaw = sanitize_float(g.yaw);
+  tx_van_omni_data_.yaw_vel = sanitize_float(g.yaw_vel);
+  tx_van_omni_data_.yaw_acc = sanitize_float(g.yaw_acc);
+  tx_van_omni_data_.pitch = sanitize_float(g.pitch);
+  tx_van_omni_data_.pitch_vel = sanitize_float(g.pitch_vel);
+  tx_van_omni_data_.pitch_acc = sanitize_float(g.pitch_acc);
+  tx_van_omni_data_.nav_mode = nav_mode;
+  tx_van_omni_data_.vx = sanitize_float(vx);
+  tx_van_omni_data_.vy = sanitize_float(vy);
+  tx_van_omni_data_.wz = sanitize_float(wz);
+  tx_van_omni_data_.crc16 = tools::get_crc16(
+    reinterpret_cast<uint8_t *>(&tx_van_omni_data_),
+    sizeof(tx_van_omni_data_) - sizeof(tx_van_omni_data_.crc16));
+
+  try {
+    serial_.write(
+      reinterpret_cast<uint8_t *>(&tx_van_omni_data_), sizeof(tx_van_omni_data_));
+  } catch (const std::exception & e) {
+    warn_write_failed(e.what());
+  }
+}
+
 size_t Gimbal::read(uint8_t * buffer, size_t size, bool & io_error)
 {
   io_error = false;

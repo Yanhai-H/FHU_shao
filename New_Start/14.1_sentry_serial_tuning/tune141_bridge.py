@@ -3,7 +3,7 @@
 """
 tune141_bridge.py —— 功能14.1 实时调参服务（复用 14.1 自己的 foxglove_sentry.py，只打补丁）
 
-功能14.1 = 14（纯视觉、无雷达/无导航、43B 上行 / 29B 下行串口） + 13.1 调参体系；本文件在其上提供：
+功能14.1 = 14（纯视觉、无雷达/无导航、47B（含 timestamp_us）上行 / 29B 下行串口） + 13.1 调参体系；本文件在其上提供：
   · control.json 的 "yaml" 段：sentry.yaml 里除标定外的参数热覆盖（深合并 / null 清除）
   · /startup 话题：启动项覆盖 → 写 startup_overrides.yaml（下次 start.sh 生效）
   · /tuning/state 附带 yaml 原值、control 覆盖、startup 覆盖与配置文件路径
@@ -473,7 +473,7 @@ def main():
     sys.argv = argv
 
     _patch()
-    fs.log("功能14.1 调参（43B 上行/29B 下行）：/tuning（含 yaml 段）、/camera/tune、/startup 写入经 tune_schema 校验；"
+    fs.log("功能14.1 调参（47B 含时间戳上行/29B 下行）：/tuning（含 yaml 段）、/camera/tune、/startup 写入经 tune_schema 校验；"
            "%s 以 %.0fHz 广播" % (STATE_TOPIC, STATE_HZ))
     return fs.main()
 

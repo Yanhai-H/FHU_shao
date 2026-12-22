@@ -5,7 +5,7 @@
     sim_gimbal.py   自己造帧写进串口（模拟下位机）
     gimbal_live.py  只读真实串口，解析下位机实际发出的字节，绝不写入
 
-协议（与 io/gimbal/gimbal.hpp 的 GimbalToVision 逐字节一致，packed 43 字节）：
+协议（与 io/gimbal/gimbal.hpp 的 GimbalToVision 逐字节一致，packed 47 字节）：
     偏移  长度  字段
     0     2     head[2] = 'S','P'
     2     1     mode            0 空闲 / 1 自瞄 / 2 小符 / 3 大符
@@ -16,7 +16,8 @@
     31    4     pitch_vel       float32
     35    4     bullet_speed    float32
     39    2     bullet_count    uint16
-    41    2     crc16           uint16 小端，覆盖前 41 字节
+    41    4     timestamp_us    uint32 小端，MCU DWT 单调微秒时间戳（71.6min 回绕）
+    45    2     crc16           uint16 小端，覆盖前 45 字节
 
 CRC16: 反射多项式 0x8408，初值 0xFFFF（与 tools/crc.cpp 逐位一致，已做过 4 组基准比对）。
 
@@ -52,7 +53,7 @@ import time
 
 # ---------------------------------------------------------------- 协议常量
 
-FRAME_LEN = 43
+FRAME_LEN = 47
 HEAD = b"SP"
 
 # 常见波特率。termios 里 Bxxx 常量与数值同名，用 getattr 取
@@ -72,14 +73,15 @@ def crc16(data: bytes) -> int:
 
 
 def parse_frame(buf: bytes):
-    """解析一帧 43 字节，返回 dict；CRC 不通过返回 None。"""
+    """解析一帧 47 字节，返回 dict；CRC 不通过返回 None。"""
     if len(buf) != FRAME_LEN:
         return None
-    if crc16(buf[:41]) != struct.unpack_from("<H", buf, 41)[0]:
+    if crc16(buf[:45]) != struct.unpack_from("<H", buf, 45)[0]:
         return None
     q = struct.unpack_from("<4f", buf, 3)
     yaw, yaw_vel, pitch, pitch_vel, bullet_speed = struct.unpack_from("<5f", buf, 19)
     bullet_count = struct.unpack_from("<H", buf, 39)[0]
+    timestamp_us = struct.unpack_from("<I", buf, 41)[0]
     return {
         "mode": buf[2],
         "q": q,
@@ -89,6 +91,7 @@ def parse_frame(buf: bytes):
         "pitch_vel": pitch_vel,
         "bullet_speed": bullet_speed,
         "bullet_count": bullet_count,
+        "timestamp_us": timestamp_us,
     }
 
 
@@ -272,6 +275,7 @@ class LiveReader:
         self.bytes_total = 0
 
         self.last = None
+        self.last_ts_us = 0
         self.dump_fp = open(args.dump, "wb") if args.dump else None
 
     # ---- 解析累积缓冲，返回本次新解出的帧 ----
@@ -316,6 +320,13 @@ class LiveReader:
         q = f["q"]
         yaw_deg, pitch_deg, roll_deg = quat_to_deg(q)
         now = time.monotonic()
+        ts_us = int(f.get("timestamp_us", 0))
+        gap_ms = 0.0
+        if self.last_ts_us and ts_us:
+            d = (ts_us - self.last_ts_us) & 0xFFFFFFFF
+            if 0 < d < 5000000:
+                gap_ms = d / 1000.0
+        self.last_ts_us = ts_us
 
         msg = {
             # 四元数（标准定义，可直接喂 3D 面板）
@@ -333,6 +344,9 @@ class LiveReader:
             # 弹道
             "g_bullet_speed": round(f["bullet_speed"], 3),
             "g_bullet_count": int(f["bullet_count"]),
+            # 上行 47B 的 MCU 时间戳：原始微秒值 + 相邻帧差值（重复帧/回绕=0）
+            "g_ts_us": ts_us,
+            "g_ts_gap_ms": round(gap_ms, 3),
             # 模式（同时给数值和布尔，Indicator 用布尔）
             "g_mode": int(f["mode"]),
             "g_mode_name": MODE_NAME.get(f["mode"], f"UNKNOWN({f['mode']})"),

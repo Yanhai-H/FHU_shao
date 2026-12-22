@@ -1,4 +1,4 @@
-已生成 /home/feihu/sp_vision_25/New_Start/13.1_sentry_usbmax/Youhua.json（23 个面板）
+已生成 /home/feihu/sp_vision_25/New_Start/13.1_sentry_usbmax/Youhua.json（24 个面板）
   - 3D!map
   - 3D!vision
   - Image!map
@@ -11,6 +11,7 @@
   - Plot!perf
   - Plot!pnp
   - Plot!tx
+  - Plot!imu
   - Plot!cam
   - Indicator!lidar
   - Indicator!mode

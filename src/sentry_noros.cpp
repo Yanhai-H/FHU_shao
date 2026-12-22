@@ -78,14 +78,6 @@ struct Shared
   cv::Mat img;
   std::chrono::steady_clock::time_point img_t;
   uint64_t img_seq = 0;
-
-  Eigen::Quaterniond q{1, 0, 0, 0};
-  std::chrono::steady_clock::time_point q_t;
-  uint64_t q_seq = 0;
-  double rx_hz = 0;
-
-  io::GimbalState gs;
-  io::GimbalMode mode = io::GimbalMode::IDLE;
 };
 
 /// 相机取帧线程：read() 在无相机时会一直阻塞，所以必须放在独立线程里，
@@ -131,61 +123,9 @@ private:
   std::thread thread_;
 };
 
-/// 串口读线程：q(t) 内部会阻塞等队列，没数据时整条线程卡住，
-/// 主循环靠"多久没更新"判断链路是否还活着。
-/// 同样不能 detach，理由见 CameraWorker。
-class GimbalWorker
-{
-public:
-  GimbalWorker(std::shared_ptr<io::Gimbal> g, Shared & sh) : g_(std::move(g)), sh_(sh)
-  {
-    thread_ = std::thread([this] {
-      int n = 0;
-      auto t_win = std::chrono::steady_clock::now();
-      while (!quit_) {
-        auto now = std::chrono::steady_clock::now();
-
-        Eigen::Quaterniond q;
-        if (!g_->try_q(q, now, 100)) continue;
-
-        auto gs = g_->state();
-        auto mode = g_->mode();
-
-        n++;
-        auto dt = tools::delta_time(now, t_win);
-        double hz = 0;
-        if (dt >= 1.0) {
-          hz = n / dt;
-          n = 0;
-          t_win = now;
-        }
-
-        std::lock_guard<std::mutex> lock(sh_.m);
-        sh_.q = q;
-        sh_.q_t = now;
-        sh_.q_seq++;
-        sh_.gs = gs;
-        sh_.mode = mode;
-        if (hz > 0) sh_.rx_hz = hz;
-      }
-    });
-  }
-
-  ~GimbalWorker()
-  {
-    quit_ = true;
-    if (thread_.joinable()) thread_.join();
-  }
-
-  GimbalWorker(const GimbalWorker &) = delete;
-  GimbalWorker & operator=(const GimbalWorker &) = delete;
-
-private:
-  std::shared_ptr<io::Gimbal> g_;
-  Shared & sh_;
-  std::atomic<bool> quit_{false};
-  std::thread thread_;
-};
+// 云台姿态直接在主循环通过 io::Gimbal::latest() 取原子快照，
+// 再用 query_q(img_t) 按图像采集时刻在 500Hz 历史缓冲里插值（见主循环第 3 段），
+// 不再需要单独的 GimbalWorker 线程转发。
 
 // ---------------------------------------------------------------- 导航指令入口
 
@@ -707,9 +647,7 @@ int main(int argc, char * argv[])
 
   Shared sh;
   std::unique_ptr<CameraWorker> cam_worker;
-  std::unique_ptr<GimbalWorker> gimbal_worker;
   if (camera) cam_worker = std::make_unique<CameraWorker>(camera, sh);
-  if (gimbal) gimbal_worker = std::make_unique<GimbalWorker>(gimbal, sh);
 
   tools::Plotter plotter;
   ImageSender sender_raw(img_port);
@@ -745,9 +683,11 @@ int main(int argc, char * argv[])
   //
   // auto 的判据是"本程序是否真的在管底盘"：功能5/6 不接导航（nav_port=0 或没有
   // NavLink），它们必须继续发 29 B 老帧，否则会打乱已经在跑的电控。
-  const bool omni = (ctl.frame_mode == "omni");
-  const bool merged = !omni && ((ctl.frame_mode == "merged") ||
-                                (ctl.frame_mode == "auto" && nav_link && ctl.nav_enable));
+  // 帧模式随 control.json 热更新（apply_control 改 ctl.frame_mode 后下一拍生效）：
+  // 便于电控未支持 'S','Y' 时运行中回退 merged / legacy，或切回 omni。
+  bool omni = (ctl.frame_mode == "omni");
+  bool merged = !omni && ((ctl.frame_mode == "merged") ||
+                          (ctl.frame_mode == "auto" && nav_link && ctl.nav_enable));
   if (omni && !gimbal) {
     tools::logger()->info("[nav] 帧模式=全向合并 42 B 'S','Y'（当前无串口，只记账不发）");
   } else if (omni) {
@@ -793,6 +733,11 @@ int main(int argc, char * argv[])
   double prev_cmd_yaw = 0;
   double prev_cmd_pitch = 0;
   std::chrono::steady_clock::time_point prev_cmd_t = t0;
+
+  // 功能13.1/14.1：上行 47B 的 MCU 时间戳跟踪（imu_ts_gap_ms 只在收到新帧时更新）
+  uint64_t last_imu_rx_seq = 0;
+  uint32_t last_imu_ts_us = 0;
+  double imu_ts_gap_ms = 0;
 
   // 导航帧记账（同样只在本机记录）：发了几包、下发的到底是什么值、指令多旧
   uint64_t nav_tx_seq = 0;
@@ -848,6 +793,9 @@ int main(int argc, char * argv[])
         if (camera && ctl.cam_max_fps >= 0) camera->set_max_fps(ctl.cam_max_fps);
         if (camera && (ctl.cam_roi_w >= 0 || ctl.cam_roi_h >= 0))
           camera->set_roi(std::max(0, ctl.cam_roi_w), std::max(0, ctl.cam_roi_h));
+        omni = (ctl.frame_mode == "omni");
+        merged = !omni && ((ctl.frame_mode == "merged") ||
+                           (ctl.frame_mode == "auto" && nav_link && ctl.nav_enable));
       }
     }
 
@@ -869,15 +817,12 @@ int main(int argc, char * argv[])
     // 否则整条链路（含 UDP JSON 与可视化）会掉到 1Hz 级
     if (!got_frame) {
       // 下行独立节拍（tx_rate_hz>0）：相机没新帧也按固定 Hz 重发最近指令，
-      // 节拍与相机帧率无关；串口 0.3s 内没收到合法 43B（serial_live=false）时不发。
+      // 节拍与相机帧率无关；串口 0.3s 内没收到合法 47B（serial_live=false）时不发。
       if (ctl.tx_rate_hz > 0 && !merged && !omni && gimbal && last_cmd_valid &&
           std::chrono::steady_clock::now() >= next_tx) {
-        bool live = false;
-        {
-          std::lock_guard<std::mutex> lock(sh.m);
-          live = sh.q_seq != 0 && tools::delta_time(now, sh.q_t) < 0.3;
-        }
-        if (live) tx_send_now(last_cmd, last_cmd_img_t);
+        io::GimbalSnapshot snap;
+        if (gimbal->latest(snap) && tools::delta_time(now, snap.rx_time) < 0.3)
+          tx_send_now(last_cmd, last_cmd_img_t);
       }
       const double ph_gap = 1.0 / std::max(5.0, ctl.img_fps);
       if (tools::delta_time(now, last_frame_t) < ph_gap) {
@@ -892,24 +837,41 @@ int main(int argc, char * argv[])
     }
     last_frame_t = now;
 
-    // ---- 3. 取四元数；串口无数据时用模拟云台
+    // ---- 3. 取四元数与上行状态（原子快照 + 按图像采集时刻 img_t 插值）
+    //
+    // 新协议 47B 上行帧带 MCU DWT 微秒时间戳，io::Gimbal 在内部已把 MCU 时间戳
+    // 映射到主机 steady_clock 存进历史缓冲，所以这里按 img_t 做 slerp 对齐：
+    // 曝光时刻与姿态不再是"取到哪帧算哪帧"，而是精确到图像采集时刻。
     Eigen::Quaterniond q{1, 0, 0, 0};
     io::GimbalState gs;
     io::GimbalMode mode = io::GimbalMode::IDLE;
     double rx_hz = 0;
+    double imu_age_ms = -1.0;     // -1 = 没收到过合法上行帧
+    uint32_t imu_ts_us = 0;       // MCU 原始微秒时间戳（0 表示电控未填/未收到）
+    bool q_img_sync = false;      // true = query_q(img_t) 命中，false = 回退最新帧
     bool serial_live = false;
-    {
-      std::lock_guard<std::mutex> lock(sh.m);
-      // 每帧都按"上次收到姿态距今多久"判断链路存活。
-      // 原来用 q_seq != last_q_seq 做门控：只有 q_seq 变化的那一帧才重算，
-      // 其余帧 serial_live 保持初值 false。下位机 ~10Hz、主循环 ~59fps，
-      // 于是 6 帧里有 5 帧走模拟姿态、一包都不发——这就是"发送被抽稀"。
-      serial_live = sh.q_seq != 0 && tools::delta_time(now, sh.q_t) < 0.3;
-      if (serial_live) {
-        q = sh.q;
-        gs = sh.gs;
-        mode = sh.mode;
-        rx_hz = sh.rx_hz;
+    if (gimbal) {
+      io::GimbalSnapshot snap;
+      if (gimbal->latest(snap) && tools::delta_time(now, snap.rx_time) < 0.3) {
+        serial_live = true;
+        gs = snap.state;
+        mode = snap.mode;
+        rx_hz = snap.rx_hz;
+        imu_ts_us = gs.timestamp_us;
+        imu_age_ms = tools::delta_time(now, snap.rx_time) * 1e3;
+        if (snap.rx_seq != last_imu_rx_seq) {
+          if (last_imu_ts_us != 0 && imu_ts_us != 0) {
+            const uint32_t d = static_cast<uint32_t>(imu_ts_us - last_imu_ts_us);
+            // 0 = 同一时刻重发（IMU 未更新）；>5s 视为 MCU 重启/重同步
+            imu_ts_gap_ms = (d > 0 && d < 5000000U) ? double(d) / 1000.0 : 0.0;
+          } else {
+            imu_ts_gap_ms = 0.0;
+          }
+          last_imu_rx_seq = snap.rx_seq;
+          last_imu_ts_us = imu_ts_us;
+        }
+        q_img_sync = gimbal->query_q(img_t, q, 0.3, 0.02);
+        if (!q_img_sync) q = snap.q;
       }
     }
 
@@ -1258,6 +1220,13 @@ int main(int argc, char * argv[])
       d["cam_gain"] = ok ? cs.gain_db : 0.0;
     }
     d["rx_hz"] = rx_hz;
+    // ---- 功能13.1/14.1：上行 47B 的 MCU 时间戳与图像-姿态对齐状态
+    d["imu_ts_valid"] = imu_ts_us != 0 ? 1 : 0;
+    d["imu_ts_us"] = double(imu_ts_us);        // MCU DWT 微秒时间戳（32 位，约 71.6min 回绕）
+    d["imu_ts_ms"] = double(imu_ts_us) / 1000.0;
+    d["imu_ts_gap_ms"] = imu_ts_gap_ms;        // 相邻上行帧 MCU 时间戳差；重复帧/重启=0
+    d["imu_age_ms"] = imu_age_ms;              // 最近合法上行帧距当前主机时间（-1=未收到）
+    d["q_img_sync"] = q_img_sync ? 1 : 0;      // query_q(img_t) 命中=1，回退最新帧=0
     d["bullet_speed"] = bullet_speed;
     d["bullet_count"] = int(gs.bullet_count);
 

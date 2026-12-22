@@ -12,7 +12,7 @@
   4. 地图 PNG：能解码，且障碍/空闲两种颜色都出现；
   5. 导航场景：实体 id 齐全，路径点数与 A* 一致；
   6. 状态消息：stamp_ns / age_ms / state 都是真实字段；
-  7. 电控协议：29B 下发 / 43B 上报的编解码 + CRC 自校验。
+  7. 电控协议：29B 下发 / 47B 上报（含 timestamp_us）的编解码 + CRC 自校验。
 """
 import base64
 import math
@@ -185,17 +185,17 @@ def main():
         check(hub.topics.get(topic, 0) > 0, "%s 已发布 %d 次" % (topic, hub.topics.get(topic, 0)))
 
     print("-" * 60)
-    print("7) 与电控的串口协议（29B 下发 / 43B 上报）")
+    print("7) 与电控的串口协议（29B 下发 / 47B 上报，含 timestamp_us）")
     down = ep.encode_vision(True, True, 0.5, 1.0, 0.0, -0.2, 0.3, 0.0)
     check(len(down) == 29, "下发帧 %d 字节" % len(down))
     check(down[:2] == b"SP", "帧头 'S','P'")
     back = ep.decode_vision(down)
     check(abs(back["yaw"] - 0.5) < 1e-6 and back["fire"] is True, "下发帧解码一致")
-    up = ep.encode_gimbal(1, (1.0, 0.0, 0.0, 0.0), 0.1, 0.2, -0.05, 0.0, 22.0, 7)
-    check(len(up) == 43, "上报帧 %d 字节" % len(up))
+    up = ep.encode_gimbal(1, (1.0, 0.0, 0.0, 0.0), 0.1, 0.2, -0.05, 0.0, 22.0, 7, 1234567)
+    check(len(up) == 47, "上报帧 %d 字节" % len(up))
     g = ep.decode_gimbal(up)
-    check(g["mode"] == 1 and abs(g["bullet_speed"] - 22.0) < 1e-6 and g["bullet_count"] == 7,
-          "上报帧解码一致")
+    check(g["mode"] == 1 and abs(g["bullet_speed"] - 22.0) < 1e-6 and g["bullet_count"] == 7
+          and g["timestamp_us"] == 1234567, "上报帧解码一致（含 timestamp_us）")
     bad = bytearray(up)
     bad[20] ^= 0xFF
     check(ep.decode_gimbal(bytes(bad)) is None, "CRC 错误能被拒（改 1 个字节）")

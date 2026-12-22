@@ -3,57 +3,65 @@
 [v7] 功能13.1 调参：/tuning（含 yaml 段）、/camera/tune、/startup 写入经 tune_schema 校验；/tuning/state 以 4Hz 广播
 [v7] 通道描述：/sentry/raw=(空)，/sentry/pnp=(空)，/cam/stats=(空)，/camera/pose=foxglove.PoseInFrame，/camera/raw=foxglove.CompressedImage(+schema 236B)，/camera/annotated=foxglove.CompressedImage(+schema 236B)，/scene=foxglove.SceneUpdate，/lidar/points=foxglove.PointCloud(+schema 701B)，/map/cells=foxglove.PointCloud(+schema 701B)，/map/image=foxglove.CompressedImage(+schema 236B)，/nav/scene=foxglove.SceneUpdate，/nav/status=(空)，/map/status=(空)
 [v7] Foxglove WebSocket: ws://127.0.0.1:8765
+[v7] Foxglove WebSocket: ws://127.0.0.1:8769
+[v7] PlotJuggler 专用 WS: ws://127.0.0.1:8769（只发 /sentry/raw，PlotJuggler → Foxglove Bridge 连它）
 [map] 预建地图 my_map.pgm：424×303 @ 0.050 m，origin=(-8.10, -9.98, 0°) → 障碍 652 格 / 空闲 6939 格（原图障碍 1414 px）；首帧自动全局定位（失败可加 --map-pose x,y,yaw）
-[lidar] 已启动探测（z 带 -0.25~0.65 m，坐标翻转 yz，航向旋转 180°，自反射过滤 外廓+5 cm，净空 0.39 m）
+[lidar] 已启动探测（z 带 -0.25~0.65 m，坐标翻转 yz，航向旋转 0°，自反射过滤 外廓+5 cm，净空 0.39 m）
 [nav] 目标端口 UDP 9876 已开（{"x":..,"y":..} 或 {"clear":true}）
 [nav] 速度指令 → UDP 127.0.0.1:9877，20 Hz（上限 vx 0.80 m/s，wz 1.50 rad/s）
 [v7] UDP 9870 已绑定（plot）
 [v7] UDP 9874 已绑定（raw）
-[v7] 就绪：Foxglove 打开 ws://127.0.0.1:8765
 [v7] UDP 9875 已绑定（ann）
+[v7] 就绪：Foxglove 打开 ws://127.0.0.1:8765
 [v7] 雷达: 开启（目标点 UDP 9876，Publish 面板发 /nav/goal）
 [v7] 控制文件: /home/feihu/sp_vision_25/_run/13.1_usbmax/control.json（Publish 面板发 /tuning 即可热调参）
 [v7] 判定出图：统计行里的【图像订阅】必须 ≥1，否则是界面上没选中 topic
 [map] 预建地图 my_map.pgm：424×303 @ 0.050 m，origin=(-8.10, -9.98, 0°) → 障碍 652 格 / 空闲 6939 格（原图障碍 1414 px）；首帧自动全局定位（失败可加 --map-pose x,y,yaw）
 [lidar] 设备代数 1，重新加载静态地图
-[v7] + 客户端 127.0.0.1:45062（共 1）
+[v7] + 客户端 127.0.0.1:59326（共 1）
+[v7] + 客户端 127.0.0.1:45738（共 1）
+[v7]   127.0.0.1 订阅 1 路（新增 1）：/sentry/raw
+[v7]   127.0.0.1 订阅 1 路（新增 1）：/sentry/raw
+[v7] [!] 图在发（228 帧），但没有任何 Image 面板订阅图像通道 → 界面必然空白
+[v7] [!]   原因：当前布局里的 Image 面板没带 imageTopic（多半是旧布局）
+[v7] [!]   修法1：Foxglove → 左上 Layouts → Import from file → 选 /home/feihu/sp_vision_25/New_Start/13.1_sentry_usbmax/layout.json
+[v7] [!]   修法2：点 Image 面板左上角的下拉框，手动选 /camera/raw、/camera/annotated
+[v7] 统计: plot=463 img=119/119 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=1046 img=255/255 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=1630 img=392/392 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=2206 img=529/529 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=2780 img=665/665 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=3359 img=800/800 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=3936 img=937/936 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=4515 img=1073/1073 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=5084 img=1210/1210 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=5664 img=1347/1347 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=6243 img=1485/1485 客户端=1 通道=83 图像订阅=0
+[v7] 统计: plot=6820 img=1622/1622 客户端=1 通道=83 图像订阅=0
+[v7] + 客户端 127.0.0.1:50406（共 2）
 [v7]   127.0.0.1 订阅 2 路（新增 2）：/sentry/raw, /tuning/state
-[v7] + 客户端 127.0.0.1:45076（共 2）
-[v7]   127.0.0.1 订阅 22 路（新增 22）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw, /camera/binary, /lidar/points, /map/cells, /map/image, /nav/scene, /nav/status, /lidar/online, /cam/stats
+[v7] + 客户端 127.0.0.1:47556（共 3）
+[v7]   127.0.0.1 订阅 14 路（新增 14）：/sentry/raw, /sentry/pnp, /sentry/pnp_dist, /sentry/pnp_gimbal_dist, /sentry/dist, /sentry/pnp_count, /sentry/mode, /sentry/serial_ok, /sentry/camera_ok, /sentry/target_lock, /sentry/fps, /scene, /camera/annotated, /camera/raw
 [v7]   → Image 面板已订阅 /camera/annotated（服务端从现在起会推流）
 [v7]   → Image 面板已订阅 /camera/raw（服务端从现在起会推流）
-[v7] 图像正常：已发 244 帧、界面订阅 2 路；若还是看不到，就是面板太小/被折叠，或客户端解码报错（贴这段日志）
-[v7] 统计: plot=534 img=134/133 客户端=2 通道=77 图像订阅=2
-[map] OK 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 地图命令 /map/control → 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 统计: plot=1118 img=270/270 客户端=2 通道=77 图像订阅=2
-[v7] 统计: plot=1703 img=406/405 客户端=2 通道=77 图像订阅=2
-[v7] 统计: plot=2282 img=543/543 客户端=2 通道=77 图像订阅=2
-[nav] 目标设为 (-1.70, -0.66)
-[nav] 目标设为 (-1.70, -0.66)
-[v7] 统计: plot=2866 img=679/679 客户端=2 通道=77 图像订阅=2
-[map] OK 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 地图命令 /map/control → 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[map] OK 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 地图命令 /map/control → 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[map] OK 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 地图命令 /map/control → 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 统计: plot=3455 img=816/816 客户端=2 通道=77 图像订阅=2
-[v7] 统计: plot=4040 img=954/954 客户端=2 通道=77 图像订阅=2
-[v7] 统计: plot=4624 img=1092/1092 客户端=2 通道=77 图像订阅=2
-[v7] 统计: plot=5209 img=1228/1228 客户端=2 通道=77 图像订阅=2
-[map] OK 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 地图命令 /map/control → 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[nav] 目标设为 (-2.07, -0.68)
-[nav] 目标设为 (-2.07, -0.68)
-[nav] 目标设为 (-2.07, -0.68)
-[v7] 统计: plot=5797 img=1367/1367 客户端=2 通道=77 图像订阅=2
-[nav] 目标设为 (-2.07, -0.68)
-[nav] 目标设为 (-2.07, -0.68)
-[v7] 统计: plot=6385 img=1504/1504 客户端=2 通道=77 图像订阅=2
-[map] OK 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 地图命令 /map/control → 地图已清除（栅格/参考点/位姿/目标全清，回到在线建图）
-[v7] 统计: plot=6969 img=1638/1638 客户端=2 通道=77 图像订阅=2
-[nav] 目标设为 (-1.55, 0.07)
-[v7] 统计: plot=7553 img=1776/1776 客户端=2 通道=77 图像订阅=2
-[v7] 统计: plot=8141 img=1912/1912 客户端=2 通道=77 图像订阅=2
+[v7] 统计: plot=7389 img=1758/1758 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=7974 img=1895/1895 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=8557 img=2032/2032 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=9135 img=2167/2167 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=9707 img=2303/2303 客户端=3 通道=83 图像订阅=2
+[v7] 调参 已写入 ← /tuning [(camera)]
+[v7] 调参 已写入 ← /tuning [(camera)]
+[v7] 调参 已写入 ← /tuning [(camera)]
+[v7] 调参 已写入 ← /tuning [(camera)]
+[v7] 调参 已写入 ← /tuning [(camera)]
+[v7] 统计: plot=10247 img=2437/2437 客户端=3 通道=83 图像订阅=2
+[v7] 调参 已写入 ← /tuning [(camera)]
+[v7] 统计: plot=10547 img=2552/2552 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=10848 img=2663/2663 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=11150 img=2775/2775 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=11451 img=2889/2889 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=11753 img=2999/2999 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=12054 img=3109/3109 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=12355 img=3219/3219 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=12656 img=3330/3330 客户端=3 通道=83 图像订阅=2
+[v7] 统计: plot=12958 img=3441/3441 客户端=3 通道=83 图像订阅=2

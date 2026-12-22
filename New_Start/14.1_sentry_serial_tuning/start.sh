@@ -1,10 +1,10 @@
 #!/bin/bash
 # =============================================================================
-# 功能14.1：功能14（纯视觉、无雷达/无导航、43B 上行 / 29B 下行串口）
+# 功能14.1：功能14（纯视觉、无雷达/无导航、47B（含时间戳）上行 / 29B 下行串口）
 #         + 功能13.1 全参数调参体系（control + yaml 热覆盖 + 启动项 + 卡尔曼预测 + PlotJuggler）
 #
 #   通信（固定这份，不走 13B 导航帧 / 38B 合并帧）：
-#     上行 43 B 'S','P'  GimbalToVision（电控 → 视觉，下位机 ~10Hz）
+#     上行 47 B 'S','P'  GimbalToVision（电控 → 视觉，含 MCU timestamp_us，下位机 ~10Hz）
 #     下行 29 B 'S','P'  VisionToGimbal（视觉 → 电控，节拍由 tx_rate_hz 控制，默认 60Hz）
 #   无雷达：不探测/不启动 Livox，不发 /lidar/* /map/* /nav/* 话题，布局无雷达面板。
 #
@@ -23,8 +23,8 @@
 #   ./start.sh --plotjuggler   启动并自动连接 PlotJuggler 4（--pj 同义；默认交互终端会询问 [y/N]）
 #   ./start.sh --no-plotjuggler  不启动也不询问 PlotJuggler（--no-pj 同义）
 #   ./start.sh --pj-ws-port 8767 PlotJuggler 专用 WS 端口（默认 8767，被占自动顺延）
-#      该端口只发 /sentry/raw（10Hz 数值字段），自动建 5 个曲线页签：
-#      航向角预测与跟随 / 检测位置与预测位置 / 卡尔曼与距离 / 通信与打弹延迟 / 相机与 USB。
+#      该端口只发 /sentry/raw（10Hz 数值字段），自动建 6 个曲线页签：
+#      航向角预测与跟随 / 检测位置与预测位置 / 卡尔曼与距离 / 通信与打弹延迟 / IMU 时间戳与对齐 / 相机与 USB。
 #      （pj_connect.py 还会把 PlotJuggler 流缓冲 MainWindow.streamingBufferValue 设为 999s，
 #       默认 5s 会丢弃旧样本导致放大回看被覆盖；已运行的窗口需重启或 --restart）
 #      实时流下直接放大总会跳回全范围（PlotJuggler 每 50ms 都 resetZoom；空格暂停回放无效）：
@@ -263,7 +263,7 @@ else
 fi
 
 # =============================================================================
-sec "2. 串口（云台，43B 上行 / 29B 下行）"
+sec "2. 串口（云台，47B（含时间戳）上行 / 29B 下行）"
 if [ "$USE_SERIAL" -eq 0 ]; then
   info "--no-serial：使用虚拟云台（control.json 的 sim_yaw_deg / sim_sweep 可驱动 3D）"
 else
@@ -390,7 +390,7 @@ if [ "$USE_FOXGLOVE" -eq 1 ] && [ "$USE_PJ" -ne 2 ]; then
   info "PlotJuggler 专用 WS: ws://127.0.0.1:$PJ_WS_PORT（只发 /sentry/raw，10Hz 数值字段）"
   if [ "$USE_PJ" -eq 0 ]; then
     if [ -n "$PJ_BIN" ] && [ -t 0 ] && [ "$CHECK_ONLY" -eq 0 ]; then
-      printf '  %s启动 PlotJuggler 4 并自动连接（5 个曲线页签）？[y/N] %s' "$D" "$N"
+      printf '  %s启动 PlotJuggler 4 并自动连接（6 个曲线页签）？[y/N] %s' "$D" "$N"
       read -r -t 15 _ans || _ans=""
       case "${_ans:-}" in
         y|Y|yes|YES) USE_PJ=1 ;;
@@ -516,7 +516,7 @@ ARGS=("$CFG_RUN")
 ARGS+=("--control=$RUN/control.json")
 [ "$USE_CAMERA" -eq 0 ] && ARGS+=(--no-camera)
 [ "$USE_SERIAL" -eq 0 ] && ARGS+=(--no-serial)
-# 功能14.1 固定 43B/29B 协议：--nav-port=0 表示没有导航链路 → C++ 只发 29 B 'S','P' 云台帧，
+# 功能14.1 固定 47B（含时间戳）/29B 协议：--nav-port=0 表示没有导航链路 → C++ 只发 29 B 'S','P' 云台帧，
 # 不发 13 B 'S','N' 导航帧，也不会走 38 B 'S','X' 合并帧。
 # ⚠ 机器可读：C++ 的 cv::CommandLineParser 只认 --key=value，空格写法会把值丢成 0
 ARGS+=("--nav-port=0")
@@ -532,17 +532,17 @@ if [ "$USE_FOXGLOVE" -eq 1 ] && [ -n "${DISPLAY:-}" ] && [ -n "$FG_BIN" ]; then
 fi
 
 if [ "$USE_PJ" -eq 1 ]; then
-  # 后台连接：--launch 时若 PlotJuggler 没开就启动它；等哨兵出第一帧 /sentry/raw 后建 5 个页签
+  # 后台连接：--launch 时若 PlotJuggler 没开就启动它；等哨兵出第一帧 /sentry/raw 后建 6 个页签
   ( /usr/bin/python3 "$DIR/pj_connect.py" --ws-port "$PJ_WS_PORT" --launch ) > "$RUN/pj.log" 2>&1 &
   PJ_ACTIVE=1
 fi
 
 printf '\n  %s连接：ws://127.0.0.1:%s%s\n' "$D" "$WS_PORT" "$N"
 printf '  %s布局：%s/layout.json（Layouts → Import from file）%s\n' "$D" "${DIR#$ROOT/}" "$N"
-printf '  %s通信：上行 43B / 下行 29B 串口帧（无雷达、无导航帧；下行节拍 tx_rate_hz，默认 60Hz）%s\n' "$D" "$N"
+printf '  %s通信：上行 47B（含 timestamp_us）/ 下行 29B 串口帧（无雷达、无导航帧；下行节拍 tx_rate_hz，默认 60Hz）%s\n' "$D" "$N"
 printf '  %s调参：file://%s/tune.html?ws=ws://127.0.0.1:%s（control + yaml 热覆盖 + 启动项 + 卡尔曼预测）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
 if [ "$USE_PJ" -eq 1 ]; then
-  printf '  %sPlotJuggler：ws://127.0.0.1:%s（5 个曲线页签；日志 %s/pj.log；也可单独跑 pj_connect.py --status）%s\n' "$D" "$PJ_WS_PORT" "${RUN#$ROOT/}" "$N"
+  printf '  %sPlotJuggler：ws://127.0.0.1:%s（6 个曲线页签；日志 %s/pj.log；也可单独跑 pj_connect.py --status）%s\n' "$D" "$PJ_WS_PORT" "${RUN#$ROOT/}" "$N"
 else
   printf '  %sPlotJuggler：未启动（需要时随时跑 /usr/bin/python3 %s/pj_connect.py --launch，或下次加 --plotjuggler）%s\n' "$D" "${DIR#$ROOT/}" "$N"
 fi

@@ -5,7 +5,7 @@
 协议源头是 C++ 侧的两份结构体，别处改这里也要跟着改：
 
   io/gimbal/gimbal.hpp   VisionToGimbal（29 字节，我方 → 电控，云台）
-  io/gimbal/gimbal.hpp   GimbalToVision（43 字节，电控 → 我方）
+  io/gimbal/gimbal.hpp   GimbalToVision（47 字节，电控 → 我方，含 timestamp_us）
   io/gimbal/gimbal.hpp   NavToChassis（13 字节，我方 → 底盘，导航速度）
   tools/crc.cpp          get_crc16 / check_crc16
 
@@ -24,13 +24,13 @@ import sys
 import time
 
 DOWN_FMT = "<2sB6fH"   # head[2] mode yaw yaw_vel yaw_acc pitch pitch_vel pitch_acc crc
-UP_FMT = "<2sB9fHH"    # head[2] mode q[4] yaw yaw_vel pitch pitch_vel bullet_speed count crc
+UP_FMT = "<2sB9fHIH"   # head[2] mode q[4] yaw yaw_vel pitch pitch_vel bullet_speed count timestamp_us crc
 NAV_FMT = "<2sB2fH"    # head[2] mode vx wz crc  ← 独立的导航帧，帧头 'S','N'
 # 合并帧：云台 + 导航一次 write，38 B（省掉重复的 2B 帧头 + 2B CRC：29+13-4=38）
 VAN_FMT = "<2sB6fB2fH"  # head[2] gmode yaw yaw_vel yaw_acc pitch pitch_vel pitch_acc
                         #         nav_mode vx wz crc
 DOWN_LEN = struct.calcsize(DOWN_FMT)   # 29
-UP_LEN = struct.calcsize(UP_FMT)       # 43
+UP_LEN = struct.calcsize(UP_FMT)       # 47
 NAV_LEN = struct.calcsize(NAV_FMT)     # 13
 VAN_LEN = struct.calcsize(VAN_FMT)     # 38
 HEAD = b"SP"
@@ -86,26 +86,26 @@ def decode_vision(buf):
             "yaw_deg": yaw * 57.29578, "pitch_deg": pitch * 57.29578}
 
 
-# --------------------------------------------------------------------- 上报（电控 → 我方，43B）
-def encode_gimbal(mode, q, yaw, yaw_vel, pitch, pitch_vel, bullet_speed, bullet_count):
+# --------------------------------------------------------------------- 上报（电控 → 我方，47B）
+def encode_gimbal(mode, q, yaw, yaw_vel, pitch, pitch_vel, bullet_speed, bullet_count, timestamp_us=0):
     body = struct.pack(UP_FMT[:-1], HEAD, mode, *q, yaw, yaw_vel, pitch, pitch_vel,
-                       bullet_speed, bullet_count)
+                       bullet_speed, bullet_count, int(timestamp_us) & 0xFFFFFFFF)
     return body + struct.pack("<H", crc16(body))
 
 
 def decode_gimbal(buf):
-    """buf 恰好 43 字节；CRC 不对返回 None。"""
+    """buf 恰好 47 字节；CRC 不对返回 None。"""
     if len(buf) != UP_LEN or buf[:2] != HEAD:
         return None
     crc = struct.unpack_from("<H", buf, UP_LEN - 2)[0]
     if crc16(buf[:UP_LEN - 2]) != crc:
         return None
     f = struct.unpack(UP_FMT, buf)
-    _, mode, qw, qx, qy, qz, yaw, yaw_vel, pitch, pitch_vel, speed, count, _crc = f
+    _, mode, qw, qx, qy, qz, yaw, yaw_vel, pitch, pitch_vel, speed, count, ts_us, _crc = f
     return {"mode": mode, "mode_str": MODES.get(mode, "?"),
             "q": (qw, qx, qy, qz), "q_norm": (qw * qw + qx * qx + qy * qy + qz * qz) ** 0.5,
             "yaw": yaw, "yaw_vel": yaw_vel, "pitch": pitch, "pitch_vel": pitch_vel,
-            "bullet_speed": speed, "bullet_count": count,
+            "bullet_speed": speed, "bullet_count": count, "timestamp_us": ts_us,
             "yaw_deg": yaw * 57.29578, "pitch_deg": pitch * 57.29578}
 
 
@@ -163,7 +163,7 @@ class Parser:
     """字节流 → 帧。
 
     三种帧靠**前两字节**分流，不靠"固定长度切"：
-        'S','P' + dirn=up   → 43 B 上报帧
+        'S','P' + dirn=up   → 47 B 上报帧（含 timestamp_us）
         'S','P' + dirn=down → 29 B 云台帧
         'S','N'             → 13 B 导航帧
         'S','X'             → 38 B 合并帧
@@ -225,10 +225,11 @@ def selftest():
     chk(len(d) == 29, "下发 %d 字节" % len(d))
     chk(d[:2] == b"SP" and d[2] == 2, "帧头 SP、mode=2（控制+开火）")
     chk(decode_vision(d)["yaw"] == struct.unpack_from("<f", d, 3)[0], "yaw 偏移 3 字节")
-    u = encode_gimbal(1, (1, 0, 0, 0), 0.2, 0.3, -0.02, 0.0, 22.0, 12)
-    chk(len(u) == 43, "上报 %d 字节" % len(u))
+    u = encode_gimbal(1, (1, 0, 0, 0), 0.2, 0.3, -0.02, 0.0, 22.0, 12, 1234567)
+    chk(len(u) == 47, "上报 %d 字节" % len(u))
     chk(struct.unpack_from("<f", u, 3)[0] == 1.0, "四元数 w 偏移 3 字节")
-    chk(struct.unpack_from("<H", u, 41)[0] == crc16(u[:41]), "CRC 落在 41..42")
+    chk(struct.unpack_from("<I", u, 41)[0] == 1234567, "timestamp_us 偏移 41..44")
+    chk(struct.unpack_from("<H", u, 45)[0] == crc16(u[:45]), "CRC 落在 45..46")
     p = Parser()
     chk(p.feed(b"\x00\x11" + u + u[:10]) and len(p.feed(u[10:])) == 1, "拼接/半包能补齐")
     raw = bytearray(u)
@@ -302,10 +303,10 @@ def monitor(port, baud, do_send, period):
                     n += 1
                     if n % 10 == 1:
                         print("%s mode=%-14s yaw=%+7.3f° pitch=%+7.3f° v=%+7.3f/%+7.3f "
-                              "弹速=%.2f 弹数=%d |q|=%.5f"
+                              "弹速=%.2f 弹数=%d ts=%uus |q|=%.5f"
                               % (time.strftime("%H:%M:%S"), f["mode_str"], f["yaw_deg"],
                                  f["pitch_deg"], f["yaw_vel"], f["pitch_vel"],
-                                 f["bullet_speed"], f["bullet_count"], f["q_norm"]))
+                                 f["bullet_speed"], f["bullet_count"], f["timestamp_us"], f["q_norm"]))
                 if now - last >= 1.0:
                     print("统计: %d 帧 / %.1f Hz, 收 %d B" % (n, n / (now - last), bad))
                     last, n, bad = now, 0, 0

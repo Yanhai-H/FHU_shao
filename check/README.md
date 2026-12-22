@@ -1,6 +1,6 @@
 # check/ 硬件自检工具
 
-用于在真机上快速验证串口链路与云台/发射机构响应的两个独立小程序，走的是 `io::Gimbal` 新的串口协议（上行 43B `'S','P'`，下行 29B `'S','P'` 云台帧），与 `sentry_noros` / 自瞄主程序的云台下行链路一致，不依赖相机、YOLO 和 ROS2。
+用于在真机上快速验证串口链路与云台/发射机构响应的两个独立小程序，走的是 `io::Gimbal` 新的串口协议（上行 47B（含 MCU timestamp_us） `'S','P'`，下行 29B `'S','P'` 云台帧），与 `sentry_noros` / 自瞄主程序的云台下行链路一致，不依赖相机、YOLO 和 ROS2。
 
 ## 目录结构
 
@@ -41,7 +41,7 @@ build_check/check/check_gimbal_response_test
 
 - **必须在 `sp_vision_25` 根目录执行**：程序会读写相对的 `logs/` 目录（`tools::logger`）。
 - 传入的 yaml 必须包含 `com_port`（例如 `/dev/gimbal`）和正确的串口配置。
-- `io::Gimbal` 构造函数会阻塞等待下位机发来第一帧 43B 上行数据；下位机未上电或串口不对时会一直停在这里。
+- `io::Gimbal` 构造函数会阻塞等待下位机发来第一帧 47B 上行数据（含 MCU timestamp_us）；下位机未上电或串口不对时会一直停在这里。
 - 两个程序退出前都会连发几帧 `mode=0`（不控制），但运行前仍应确认发射方向安全。
 
 ## 1. 开火测试 `check_fire_test`
@@ -104,7 +104,7 @@ build_check/check/check_gimbal_response_test
 **判读**：
 
 - RMS / 最大误差反映跟随精度；
-- 最佳延迟反映云台响应滞后（注意上行 43B 帧约 10Hz 更新，`state()` 在 100Hz 采样里是阶梯重复值，延迟分辨率约 100ms 量级）；
+- 最佳延迟反映云台响应滞后（注意上行 47B（含 MCU timestamp_us） 帧约 10Hz 更新，`state()` 在 100Hz 采样里是阶梯重复值，延迟分辨率约 100ms 量级）；
 - 幅值比接近 1 说明没有明显衰减，明显小于 1 说明 PID 增益偏低或限速/摩擦偏大。
 
 ## 常见问题
@@ -114,5 +114,5 @@ build_check/check/check_gimbal_response_test
 | 程序卡在「等待下位机上行帧...」 | 下位机未上电、`com_port` 不对、非 root 无 `/dev/gimbal` 权限 |
 | `check_fire_test` 全程 `bullet_count` 不变 | 电控未解析 `mode=2`、发射机构供电/保险、弹丸不足、摩擦轮未就绪 |
 | 云台完全不动 | 串口下行写失败（看 warning）、下位机 `mode=1` 未生效、云台电机未使能 |
-| 延迟估计约 100ms 且跳动 | 上行帧本身 10Hz 更新，属正常量化误差；可用 `--rate` 提高采样但不改变 43B 帧率 |
+| 延迟估计约 100ms 且跳动 | 上行帧本身 10Hz 更新，属正常量化误差；可用 `--rate` 提高采样但不改变 47B 帧率 |
 | Plotter 没曲线 | 没有 UDP 监听端（9870 端口），或未在 Foxglove/PlotJuggler 里配置对应输入 |
