@@ -26,9 +26,10 @@
 #   ./start.sh --lidar-yaw 90           翻转后绕 z 轴旋转（度）；前进却向右走填 90（仍不对改 -90）
 #   ./start.sh --goal-port 9876          目标点 UDP 端口（0=关）
 #   ./start.sh --no-nav-send             只算/显示速度，不下发底盘（安全演练）
-#   ./start.sh --nav-serial /dev/ttyUSB0 直发底盘串口：shaobing 导航仓 rm_serial_driver 59 B 帧
+#   ./start.sh --nav-serial /dev/ttyUSB0 可选直发底盘串口：shaobing 导航仓 rm_serial_driver 59 B 帧
 #                                        （帧头 0xA5，linear_x/linear_y/angular_z ×8，CRC16@57，115200 8N1）；
-#                                        默认 /dev/ttyUSB0，空字符串=关闭直发（只走 C++ 'S','Y'）
+#                                        默认空=关闭，只走 C++ 42 B 'S','Y'
+#   ./start.sh --nav-vx-sign 1           前后轴正发；默认 -1=反发（当前实车左右对、前后反）
 #   ./start.sh --nav-max-vx 0.5          底盘前进速度上限（m/s，默认 0.8）
 #   ./start.sh --nav-max-vy 0.8          底盘横移速度上限（m/s，默认 0.8；车体左为正）
 #   ./start.sh --nav-rotate              车体朝向（大 yaw）不固定：回退 13.1 差速转向（vy=0，用 wz 转车体）；
@@ -56,7 +57,7 @@
 # 相机传输调参 UI：启动后浏览器打开 DIR/viewer.html?ws=ws://127.0.0.1:<端口>
 #   「相机传输 / USB 链路」面板可实时拖吞吐上限 / 帧率上限，点应用即热生效。
 # 全参数实时调参 UI：DIR/tune.html?ws=ws://127.0.0.1:<端口>
-#   算法(EKF/YOLO/偏角) / 运行(模式/开火/虚拟云台/图像) / 导航 / 相机 共 36 项，
+#   算法(EKF/YOLO/偏角) / 运行(模式/开火/虚拟云台/图像) / 导航 / 相机 共 37 项，
 #   改动即写 _run/13.2_omni/control.json，sentry_noros 200ms 内热加载生效；
 #   sentry.yaml 除标定外的参数热覆盖在 control.json 的 yaml 段；启动项写 startup_overrides.yaml（下次启动生效）。
 # 设计原则：自检只报告不阻断。缺相机就黑图，缺串口就虚拟云台，
@@ -120,8 +121,9 @@ Z_MAX=0.65
 CLEARANCE=0.392
 GOAL_PORT=9876
 NAV_PORT=9877
-NAV_SERIAL="/dev/ttyUSB0"
+NAV_SERIAL=""
 USE_NAV_SEND=1
+NAV_VX_SIGN=-1
 NAV_MAX_VX=0.8
 NAV_MAX_VY=0.8
 NAV_MAX_WZ=1.5
@@ -234,6 +236,14 @@ while [ $# -gt 0 ]; do
       NAV_SERIAL="${1#*=}"; shift; continue ;;
     --nav-send)    USE_NAV_SEND=1 ;;
     --no-nav-send) USE_NAV_SEND=0 ;;
+    --nav-vx-sign)
+      [ $# -ge 2 ] || { echo "[错误] $1 需要 -1 或 1"; exit 2; }
+      [ "$2" = "-1" ] || [ "$2" = "1" ] || { echo "[错误] --nav-vx-sign 只接受 -1 或 1"; exit 2; }
+      NAV_VX_SIGN="$2"; shift 2; continue ;;
+    --nav-vx-sign=*)
+      NAV_VX_SIGN="${1#*=}"
+      [ "$NAV_VX_SIGN" = "-1" ] || [ "$NAV_VX_SIGN" = "1" ] || { echo "[错误] --nav-vx-sign 只接受 -1 或 1"; exit 2; }
+      shift; continue ;;
     --nav-max-vx)
       [ $# -ge 2 ] || { echo "[错误] $1 需要速度上限（m/s）"; exit 2; }
       NAV_MAX_VX="$2"; shift 2; continue ;;
@@ -338,9 +348,9 @@ else
   exit 2
 fi
 mkdir -p "$RUN"
-# 调参文件：可视化服务（tune13_bridge.py）与 C++（--control=）必须共用同一份；
-# 不存在时建默认 control.json：13.2 全向底盘默认 frame_mode=omni（42 B 'S','Y'）；
-# 已有内容保留，仅缺 frame_mode 时补 omni（电控未支持 'S','Y' 时手动改 merged/legacy）。
+# 调参文件：可视化服务（tune132_bridge.py）与 C++（--control=）必须共用同一份；
+# 13.2 每次启动都固定 frame_mode=omni（42 B 'S','Y'），避免上次联调留下的 merged/legacy
+# 导致本次仍发旧帧；运行中若确需回退，仍可在 tune.html 临时改 frame_mode。
 /usr/bin/python3 - "$RUN/control.json" <<'PY'
 import json, sys
 p = sys.argv[1]
@@ -351,8 +361,7 @@ try:
         c = {}
 except Exception:
     c = {}
-if "frame_mode" not in c:
-    c["frame_mode"] = "omni"
+c["frame_mode"] = "omni"
 with open(p, "w", encoding="utf-8") as f:
     json.dump(c, f, ensure_ascii=False, indent=2)
     f.write("\n")
@@ -617,7 +626,7 @@ if [ "$USE_LIDAR" -eq 1 ]; then
   [ "$GOAL_PORT" -gt 0 ] && info "手动点动：echo '{\"vx\":0.25,\"vy\":0,\"wz\":0,\"ttl_ms\":400}' | nc -u -w0 127.0.0.1 $GOAL_PORT（停发即停，ttl 上限 3 s）"
   [ "$GOAL_PORT" -gt 0 ] && info "定点移动：/usr/bin/python3 ${DIR#$ROOT/}/go.py 1.5 -0.4（--tour 走多点，--stop 停车）"
   if [ "$USE_NAV_SEND" -eq 1 ] && { [ "$NAV_PORT" -gt 0 ] || [ -n "$NAV_SERIAL" ]; }; then
-    info "导航速度：vx≤${NAV_MAX_VX} vy≤${NAV_MAX_VY} m/s，wz≤${NAV_MAX_WZ} rad/s"
+    info "导航速度：vx≤${NAV_MAX_VX} vy≤${NAV_MAX_VY} m/s，wz≤${NAV_MAX_WZ} rad/s；下发 vx 符号 ${NAV_VX_SIGN}（-1=前后反发，vy 不变）"
     if [ "$NAV_ROTATE" -eq 1 ]; then
       info "  运动选项：车体朝向（大 yaw）默认不固定（--nav-rotate → 差速转向 vy=0）；运行中可在 tune.html 的 nav_fix_yaw 热切"
     else
@@ -667,8 +676,8 @@ if [ "$USE_FOXGLOVE" -eq 1 ]; then
   fi
   # 导航下发参数只给可视化服务：它把 vx/vy/w 发给 C++，由 C++ 写串口
   LIDAR_ARGS+=(--nav-port "$NAV_PORT" --nav-max-vx "$NAV_MAX_VX" --nav-max-vy "$NAV_MAX_VY" --nav-max-wz "$NAV_MAX_WZ")
-  # 直发底盘串口（shaobing rm_serial 59 B）；空字符串=关闭（始终传，覆盖 argparse 默认 /dev/ttyUSB0）
-  LIDAR_ARGS+=(--nav-serial "$NAV_SERIAL")
+  # 默认只走 C++ 42 B 'S','Y'；显式 --nav-serial /dev/xxx 才额外直发 59 B
+  LIDAR_ARGS+=(--nav-vx-sign "$NAV_VX_SIGN" --nav-serial "$NAV_SERIAL")
   [ "$NAV_ROTATE" -eq 1 ] && LIDAR_ARGS+=(--nav-rotate)
   [ "$USE_NAV_SEND" -eq 0 ] && LIDAR_ARGS+=(--no-nav-send)
   PJ_ARGS=()
@@ -728,7 +737,7 @@ fi
 printf '\n  %s连接：ws://127.0.0.1:%s%s\n' "$D" "$WS_PORT" "$N"
 printf '  %s布局：%s/Youhua.json（Layouts → Import from file）%s\n' "$D" "${DIR#$ROOT/}" "$N"
 printf '  %s查看器：file://%s/viewer.html?ws=ws://127.0.0.1:%s（相机传输面板在左侧卡片）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
-printf '  %s调参：file://%s/tune.html?ws=ws://127.0.0.1:%s（36 项 control + 30 项 yaml 热覆盖 + 启动项 + 卡尔曼预测）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
+printf '  %s调参：file://%s/tune.html?ws=ws://127.0.0.1:%s（37 项 control + 30 项 yaml 热覆盖 + 启动项 + 卡尔曼预测）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
 if [ "$USE_PJ" -eq 1 ]; then
   printf '  %sPlotJuggler：ws://127.0.0.1:%s（6 个曲线页签；日志 %s/pj.log；也可单独跑 pj_connect.py --status）%s\n' "$D" "$PJ_WS_PORT" "${RUN#$ROOT/}" "$N"
 else

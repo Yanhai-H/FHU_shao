@@ -266,6 +266,10 @@ class LidarPublisher:
         # 运行中在 tune.html 导航组改 → Bridge.on_publish → set_nav_fix_yaw() 热切。
         self.nav_fix_yaw = not bool(getattr(opts, "nav_rotate", False))
         self.nav_fix_yaw_src = "--nav-rotate" if getattr(opts, "nav_rotate", False) else "default"
+        # 实车标定：当前底盘左右正确、前后相反，因此默认只把下发 vx 取反。
+        # 规划器内部仍保持“+vx=车体前方”，仅在真正写 UDP/串口前做轴映射。
+        self.nav_vx_sign = self._normalize_vx_sign(getattr(opts, "nav_vx_sign", -1))
+        self.nav_vx_sign_src = "--nav-vx-sign"
         cpath = str(getattr(opts, "control", "") or "")
         if cpath:
             try:
@@ -274,6 +278,9 @@ class LidarPublisher:
                 if isinstance(cj, dict) and isinstance(cj.get("nav_fix_yaw"), bool):
                     self.nav_fix_yaw = bool(cj["nav_fix_yaw"])
                     self.nav_fix_yaw_src = "control.json"
+                if isinstance(cj, dict) and cj.get("nav_vx_sign") in (-1, 1):
+                    self.nav_vx_sign = int(cj["nav_vx_sign"])
+                    self.nav_vx_sign_src = "control.json"
             except (OSError, ValueError):
                 pass
         self.nav_rotate = not self.nav_fix_yaw
@@ -655,9 +662,42 @@ class LidarPublisher:
                  "全向平移 wz=0（vx/vy）" if fix else "差速转向 vy=0（vx/wz）"), flush=True)
         return True
 
+    @staticmethod
+    def _normalize_vx_sign(sign):
+        """只接受 +1/-1；非法值回退到实车标定值 -1，避免静默变成错误方向。"""
+        try:
+            value = int(sign)
+        except (TypeError, ValueError):
+            return -1
+        return value if value in (-1, 1) else -1
+
+    def set_nav_vx_sign(self, sign):
+        """热调底盘前后轴：-1=反发（当前实车），+1=正发；vy 始终不动。"""
+        sign = self._normalize_vx_sign(sign)
+        if sign == self.nav_vx_sign:
+            return False
+        self.nav_vx_sign = sign
+        self.nav_vx_sign_src = "control.json"
+        self.nav_out_vx = 0.0       # 切换当拍先停车，下一拍按新符号发
+        print("[nav] 下发 vx 符号 → %s（vy 不变）" % ("反发 -1" if sign < 0 else "正发 +1"),
+              flush=True)
+        return True
+
     # ---------------------------------------------------------------- 导航下发
     def _nav_command(self):
-        """算出这一拍要下发的 (mode, vx, vy, wz, 说明)。
+        """算导航语义速度并做底盘轴映射，返回真正下发的 (mode, vx, vy, wz, 说明)。
+
+        规划器内部始终是 +vx=车体前方；当前实车在 42 B 'S','Y' 中前后相反，
+        因此默认 nav_vx_sign=-1，只反转最终下发 vx。左右已正确，vy 不取反。
+        """
+        mode, vx, vy, wz, why = self._nav_command_semantic()
+        vx = self.nav_vx_sign * vx
+        if self.nav_vx_sign < 0:
+            why += " · vx反发"
+        return mode, vx, vy, wz, why
+
+    def _nav_command_semantic(self):
+        """算出这一拍规划器语义的 (mode, vx, vy, wz, 说明)。
 
         全向底盘：vx=车体前向 m/s、vy=车体左向 m/s；默认 holonomic 时 wz=0（不旋转）。
         安全优先：
@@ -1009,6 +1049,8 @@ class LidarPublisher:
             # 运动选项：车体朝向（大 yaw）是否固定（nav_fix_yaw；true=平移不转车体）
             "nav_fix_yaw": bool(self.nav_fix_yaw),
             "nav_fix_yaw_src": self.nav_fix_yaw_src,
+            "nav_vx_sign": self.nav_vx_sign,
+            "nav_vx_sign_src": self.nav_vx_sign_src,
             "guide": self.nav.guide,
             # 实际往 C++ 发了什么（C++ 那边还会再限幅一次，最终值看 /sentry/nav_*）
             "nav_tx_mode": self.nav_out_mode,

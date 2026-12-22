@@ -54,6 +54,8 @@ FIELDS = {
     # 运动选项：车体朝向（大 yaw）是否固定（true=全向平移 wz=0；false=差速转向 vy=0）。
     # 由 Python lidar_bridge.set_nav_fix_yaw 热切（C++ 不读此键，不参与 apply_control）
     "nav_fix_yaw":        {"type": "bool", "default": True},
+    # 实车轴映射只在 Python 下发前生效；当前左右正确、前后相反，故默认 -1。
+    "nav_vx_sign":        {"type": "enum", "opts": (-1, 1), "default": -1},
     "nav_max_vx":         {"type": "float", "min": 0.05, "max": 3.0, "default": 1.2},
     "nav_max_vy":         {"type": "float", "min": 0.05, "max": 3.0, "default": 1.2},
     "nav_max_wz":         {"type": "float", "min": 0.05, "max": 6.0, "default": 2.0},
@@ -145,8 +147,11 @@ def _coerce(key, name, spec, v, out, warns, clamp=True):
         out[key] = v
         return True
     if t == "enum":
-        if not isinstance(v, str) or v not in spec["opts"]:
-            warns.append("%s: 只能是 %s，收到 %r（已忽略）" % (name, "/".join(spec["opts"]), v))
+        opts = spec["opts"]
+        # 常规枚举是字符串；nav_vx_sign 用数值枚举 (-1, 1)，保留数值类型写盘。
+        if isinstance(v, bool) or v not in opts:
+            warns.append("%s: 只能是 %s，收到 %r（已忽略）" %
+                         (name, "/".join(str(o) for o in opts), v))
             return False
         out[key] = v
         return True

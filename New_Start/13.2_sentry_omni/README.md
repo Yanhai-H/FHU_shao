@@ -77,7 +77,8 @@ bash New_Start/13.2_sentry_omni/start.sh --no-plotjuggler # --no-pj 同义
 | `--no-map` | 不用地图：一直扫描（持续采集并推送实时点云，不建图/不定位/不规划/不导航；`tune.html` 里仍可随时导入地图切静态模式） |
 | `--goal-port PORT` | 目的地 UDP 端口（默认 `9876`，`0` = 关闭） |
 | `--nav-port PORT` | 视觉下发导航速度给 C++ 的 UDP 端口（默认 `9877`，`0` = 关闭） |
-| `--nav-serial DEV` | **直发底盘串口**：shaobing 导航仓 `rm_serial_driver` 59 B `SendPacketVision`（帧头 `0xA5`，`linear_x@45 / linear_y@49 / angular_z@53` 均 ×8，`angular_z=-wz*8`，CRC16@57，115200 8N1）；默认 `/dev/ttyUSB0`；传空字符串 `""` 关闭直发（只走 C++ `'S','Y'`） |
+| `--nav-serial DEV` | **可选直发底盘串口**：shaobing 导航仓 `rm_serial_driver` 59 B `SendPacketVision`（帧头 `0xA5`，`linear_x@45 / linear_y@49 / angular_z@53` 均 ×8，`angular_z=-wz*8`，CRC16@57，115200 8N1）；**默认空=关闭**，13.2 只走 C++ 42 B `'S','Y'`；显式传 `/dev/ttyUSB0` 才额外直发 |
+| `--nav-vx-sign ±1` | 底盘前后轴映射（默认 `-1`）：当前实车左右已正确、前后相反，因此只反发最终 `vx`；`vy/wz` 不变。若前后已正确传 `1`，也可在 `tune.html` 热切 |
 | `--no-nav-send` | 只计算/显示速度，不向底盘下发（安全演练） |
 | `--nav-max-vx M/S` | 底盘前进速度上限（默认 `0.8`） |
 | `--nav-max-vy M/S` | 全向横移速度上限（默认 `0.8`，车体左为正） |
@@ -228,16 +229,17 @@ USB 协商速率/代数/链路/吞吐上限、曝光/增益/像素格式等。
 #### 地图管理
 见第 2.2 节。
 
-#### `control.json` 全部 34 项（热生效）
+#### `control.json` 全部 37 项（热生效）
 改动以增量 publish 写入 `control.json`，`sentry_noros` 200ms 内热加载：
 
 - **算法**：`yolo_conf / ekf_accel_var / ekf_angular_var / ekf_meas_scale /
   min_detect_count / max_temp_lost / delay_time / yaw_offset_deg / pitch_offset_deg / shoot_gate_deg`
 - **运行**：`mode_override / fire_enable / bullet_speed_sim / sim_yaw_deg / sim_pitch_deg /
   sim_sweep / img_fps / jpeg_quality / img_max_side / publish_images`
-- **导航与帧**：`nav_enable / nav_fix_yaw / nav_max_vx / nav_max_vy / nav_max_wz / nav_timeout_ms /
+- **导航与帧**：`nav_enable / nav_fix_yaw / nav_vx_sign / nav_max_vx / nav_max_vy / nav_max_wz / nav_timeout_ms /
   nav_rate_hz / tx_rate_hz / frame_mode / ros2_enable`
   - `nav_fix_yaw`（bool，默认 true）：运动选项**车体朝向（大 yaw）是否固定**——true=移动时车体朝向固定，只全向平移（vx/vy，wz=0）；false=不固定，回退差速转向（vy=0，靠 wz 转车体）。改后由 `lidar_bridge.set_nav_fix_yaw()` 立即热切（无需重启，路径保留），`/nav/status` 增 `nav_fix_yaw / nav_fix_yaw_src`。
+  - `nav_vx_sign`（枚举 `-1/1`，默认 `-1`）：实车轴映射。规划器内部仍定义 `+vx=车体前方`，只在真正下发前把 `vx` 乘以此符号；当前左右已对、前后反，所以默认 `-1`，`vy/wz` 不动。`tune.html` 改后立即生效，`/nav/status` 显示 `nav_vx_sign / nav_vx_sign_src`。
 - **相机**：`camera.exposure_ms / gain / throughput_mbs / max_fps / roi_w / roi_h`
 
 界面显示**当前生效值**（不显示 -1 哨兵），并标注来源：
@@ -464,7 +466,7 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | 文件 | 作用 |
 |---|---|
 | `start.sh` | 一键启动：自检 → USB 链路检测 → 生成运行配置（合并启动项覆盖）→ 生成 Foxglove 布局 → 探测雷达 → 启可视化桥接 → 前台跑 `sentry_noros`；传入 `--control=_run/13.2_omni/control.json` |
-| `tune.html` | 全参数实时调参页面：34 项 `control.json` + 30 项 yaml 热覆盖 + 启动项覆盖 + 卡尔曼预测/推荐 + 预设 + 导出 YAML + 可选原始/二值化图像预览与原始/YOLO 反馈帧率 + **地图管理**（导入/改文件夹/清除） |
+| `tune.html` | 全参数实时调参页面：37 项 `control.json` + 30 项 yaml 热覆盖 + 启动项覆盖 + 卡尔曼预测/推荐 + 预设 + 导出 YAML + 可选原始/二值化图像预览与原始/YOLO 反馈帧率 + **地图管理**（导入/改文件夹/清除） |
 | `tune132_bridge.py` | 调参服务薄封装：复用 `foxglove_sentry.py`，补「写前重读磁盘 + `tune_schema` 校验 + `/tuning/state` 4Hz 广播（含 `map` 状态）」；`--pj-ws-port` 另开 PlotJuggler 专用精简 WS 端（只发 `/sentry/raw`，10Hz 数值字段） |
 | `tune_schema.py` | `control.json` / `yaml` / 启动项字段类型校验与清洗（不夹紧） |
 | `pj_connect.py` | PlotJuggler 4 适配：MCP 连接/建 6 页签/停流；写流缓冲 999s；`--freeze/--resume` 自动点暂停流按钮；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |

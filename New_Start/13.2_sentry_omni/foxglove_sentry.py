@@ -688,6 +688,8 @@ class Bridge:
         # 运动选项：车体朝向（大 yaw）是否固定 → Python 导航器即时热切（不等 C++，C++ 也不读这个键）
         if isinstance(data.get("nav_fix_yaw"), bool) and LIDAR[0] is not None:
             LIDAR[0].set_nav_fix_yaw(data["nav_fix_yaw"])
+        if data.get("nav_vx_sign") in (-1, 1) and LIDAR[0] is not None:
+            LIDAR[0].set_nav_vx_sign(data["nav_vx_sign"])
         ok = self._write_control()
         keys = ", ".join(list(data.keys())[:6]) or "(camera)"
         log("调参 %s ← %s%s" % ("已写入" if ok else "失败", topic, " [" + keys + "]"))
@@ -925,9 +927,11 @@ def main():
     ap.add_argument("--no-nav-send", dest="nav_send", action="store_false",
                     help="只显示建议速度，不下发（调试/安全演练用）")
     ap.add_argument("--nav-rate", type=float, default=20.0, help="导航指令下发频率 Hz")
-    ap.add_argument("--nav-serial", default="/dev/ttyUSB0",
-                    help="直发底盘的串口：shaobing 导航仓 rm_serial_driver 59 B 帧（0xA5，vx/vy/wz*8）；"
-                         "默认 /dev/ttyUSB0；空字符串=不直发（只走 UDP→C++→/dev/gimbal）")
+    ap.add_argument("--nav-vx-sign", type=int, choices=(-1, 1), default=-1,
+                    help="底盘前后轴映射：-1=反发（当前实车，默认），1=正发；只影响 vx")
+    ap.add_argument("--nav-serial", default="",
+                    help="可选直发底盘串口（shaobing rm_serial_driver 59 B 0xA5）；"
+                         "默认空=关闭，13.2 只走 UDP→C++→/dev/gimbal 42 B 'S','Y'")
     ap.add_argument("--nav-proto", default="rm", choices=("rm",),
                     help="直发底盘协议：rm=rm_serial_driver SendPacketVision 59 B（默认）")
     ap.add_argument("--nav-max-vx", type=float, default=0.8, help="前进速度上限 m/s")

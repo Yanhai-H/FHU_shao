@@ -343,7 +343,7 @@ function addLog(note, payload, ok) {
 }
 
 // ---------------------------------------------------------------------------
-// 字段表：control.json 的 36 项（13 的 33 项 + 13.2 新增 nav_fix_yaw / tx_rate_hz 等）
+// 字段表：control.json 的 37 项（13 的 33 项 + 13.2 新增 nav_fix_yaw / nav_vx_sign / tx_rate_hz 等）
 //   k: control 原键；eff(): 生效值 {v, src, yKey?, rawKey?}；min/max 仅滑块参考
 // ---------------------------------------------------------------------------
 const FIELDS = [
@@ -437,6 +437,9 @@ const FIELDS = [
   { g:"nav", k:"nav_fix_yaw", t:"bool", label:"车体朝向固定（大 yaw 不动）",
     hint:"推荐开（true）：移动时车体朝向固定，只全向平移（vx/vy，wz=0）；关（false）= 不固定，回退差速转向（vy=0，靠 wz 转车体）。热切立即生效，不用重启",
     eff:(c)=>{ const v=ctlBool(c,"nav_fix_yaw"); return v!==null?{v,src:"control"}:{v:true,src:"default"}; } },
+  { g:"nav", k:"nav_vx_sign", t:"enum", opts:[[-1,"-1 反发（当前）"],[1,"+1 正发"]], label:"底盘前后轴映射 vx",
+    hint:"当前实车左右已正确、前后相反：选 -1（反发，默认）；若前后已正确选 1。只反转下发 vx，不影响 vy/wz，热切立即生效",
+    eff:(c)=>{ const v=ctlNum(c,"nav_vx_sign"); return v===-1||v===1?{v,src:"control"}:{v:-1,src:"default"}; } },
   { g:"nav", k:"nav_max_vx", t:"float", min:0.05, max:3, step:0.05, label:"导航限速 vx m/s",
     hint:"推荐 0.8~1.2",
     eff:(c)=>{ const v=ctlNum(c,"nav_max_vx"); return v!==null?{v,src:"control"}:{v:1.2,src:"default"}; } },
