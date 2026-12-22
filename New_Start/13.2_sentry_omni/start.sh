@@ -31,8 +31,10 @@
 #                                        默认 /dev/ttyUSB0，空字符串=关闭直发（只走 C++ 'S','Y'）
 #   ./start.sh --nav-max-vx 0.5          底盘前进速度上限（m/s，默认 0.8）
 #   ./start.sh --nav-max-vy 0.8          底盘横移速度上限（m/s，默认 0.8；车体左为正）
-#   ./start.sh --nav-rotate              回退 13.1 差速转向（车体转向路径、vy=0）；
-#                                        默认不转：全向轮底盘纯平移沿路径走（到点也不打转）
+#   ./start.sh --nav-rotate              车体朝向（大 yaw）不固定：回退 13.1 差速转向（vy=0，用 wz 转车体）；
+#                                        默认固定：全向轮底盘纯平移沿路径走（wz=0，到点也不打转）；
+#                                        运行中可在 tune.html 导航组「车体朝向固定（大 yaw）」热切
+#                                        （写 control.json 的 nav_fix_yaw，有值时优先于本参数）
 #   ./start.sh -c demo          换配置（configs/demo.yaml），可写路径
 #   ./start.sh --no-foxglove   只跑哨兵（不开可视化服务与界面）
 #   ./start.sh --no-camera     强制无相机（黑图，验证链路）
@@ -54,7 +56,7 @@
 # 相机传输调参 UI：启动后浏览器打开 DIR/viewer.html?ws=ws://127.0.0.1:<端口>
 #   「相机传输 / USB 链路」面板可实时拖吞吐上限 / 帧率上限，点应用即热生效。
 # 全参数实时调参 UI：DIR/tune.html?ws=ws://127.0.0.1:<端口>
-#   算法(EKF/YOLO/偏角) / 运行(模式/开火/虚拟云台/图像) / 导航 / 相机 共 33 项，
+#   算法(EKF/YOLO/偏角) / 运行(模式/开火/虚拟云台/图像) / 导航 / 相机 共 36 项，
 #   改动即写 _run/13.2_omni/control.json，sentry_noros 200ms 内热加载生效；
 #   sentry.yaml 除标定外的参数热覆盖在 control.json 的 yaml 段；启动项写 startup_overrides.yaml（下次启动生效）。
 # 设计原则：自检只报告不阻断。缺相机就黑图，缺串口就虚拟云台，
@@ -615,7 +617,12 @@ if [ "$USE_LIDAR" -eq 1 ]; then
   [ "$GOAL_PORT" -gt 0 ] && info "手动点动：echo '{\"vx\":0.25,\"vy\":0,\"wz\":0,\"ttl_ms\":400}' | nc -u -w0 127.0.0.1 $GOAL_PORT（停发即停，ttl 上限 3 s）"
   [ "$GOAL_PORT" -gt 0 ] && info "定点移动：/usr/bin/python3 ${DIR#$ROOT/}/go.py 1.5 -0.4（--tour 走多点，--stop 停车）"
   if [ "$USE_NAV_SEND" -eq 1 ] && { [ "$NAV_PORT" -gt 0 ] || [ -n "$NAV_SERIAL" ]; }; then
-    info "导航速度：vx≤${NAV_MAX_VX} vy≤${NAV_MAX_VY} m/s，wz≤${NAV_MAX_WZ} rad/s；$([ "$NAV_ROTATE" -eq 1 ] && echo 差速转向回退 || echo 全向平移不旋转)"
+    info "导航速度：vx≤${NAV_MAX_VX} vy≤${NAV_MAX_VY} m/s，wz≤${NAV_MAX_WZ} rad/s"
+    if [ "$NAV_ROTATE" -eq 1 ]; then
+      info "  运动选项：车体朝向（大 yaw）默认不固定（--nav-rotate → 差速转向 vy=0）；运行中可在 tune.html 的 nav_fix_yaw 热切"
+    else
+      info "  运动选项：车体朝向（大 yaw）默认固定（全向平移 wz=0）；运行中可在 tune.html 的 nav_fix_yaw 热切（control.json 有值时以它为准）"
+    fi
     if [ -n "$NAV_SERIAL" ]; then
       info "  直发底盘 $NAV_SERIAL：shaobing rm_serial 59 B 帧头 0xA5（linear_x@45 / linear_y@49 ×8，angular_z=-wz×8，115200 8N1）"
     fi
@@ -721,7 +728,7 @@ fi
 printf '\n  %s连接：ws://127.0.0.1:%s%s\n' "$D" "$WS_PORT" "$N"
 printf '  %s布局：%s/Youhua.json（Layouts → Import from file）%s\n' "$D" "${DIR#$ROOT/}" "$N"
 printf '  %s查看器：file://%s/viewer.html?ws=ws://127.0.0.1:%s（相机传输面板在左侧卡片）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
-printf '  %s调参：file://%s/tune.html?ws=ws://127.0.0.1:%s（33 项 control + 30 项 yaml 热覆盖 + 启动项 + 卡尔曼预测）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
+printf '  %s调参：file://%s/tune.html?ws=ws://127.0.0.1:%s（36 项 control + 30 项 yaml 热覆盖 + 启动项 + 卡尔曼预测）%s\n' "$D" "$DIR" "$WS_PORT" "$N"
 if [ "$USE_PJ" -eq 1 ]; then
   printf '  %sPlotJuggler：ws://127.0.0.1:%s（6 个曲线页签；日志 %s/pj.log；也可单独跑 pj_connect.py --status）%s\n' "$D" "$PJ_WS_PORT" "${RUN#$ROOT/}" "$N"
 else

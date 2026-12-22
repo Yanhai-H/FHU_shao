@@ -82,7 +82,7 @@ bash New_Start/13.2_sentry_omni/start.sh --no-plotjuggler # --no-pj 同义
 | `--nav-max-vx M/S` | 底盘前进速度上限（默认 `0.8`） |
 | `--nav-max-vy M/S` | 全向横移速度上限（默认 `0.8`，车体左为正） |
 | `--nav-max-wz RAD/S` | 底盘转向角速度上限（默认 `1.5`） |
-| `--nav-rotate` | 回退 13.1 差速转向模式（车体转向路径方向、vy=0）；默认不转：全向平移 |
+| `--nav-rotate` | 车体朝向（大 yaw）**不固定**：回退 13.1 差速转向（vy=0，靠 wz 转车体）；默认固定：全向平移（wz=0，不转车体）。运行中可在 `tune.html` 导航组「车体朝向固定（大 yaw）」热切（`control.json` 的 `nav_fix_yaw`，有值时优先于本参数） |
 | `--ws-port PORT` | 指定 Foxglove 可视化端口（不指定时 8765 被占自动顺延） |
 | `--plotjuggler` / `--no-plotjuggler` | 直接启动并连接 PlotJuggler / 不启动也不询问（`--pj`、`--no-pj` 同义） |
 | `--pj-ws-port PORT` | PlotJuggler 专用精简 WS 端口（默认 `8767`，被占自动顺延） |
@@ -235,8 +235,9 @@ USB 协商速率/代数/链路/吞吐上限、曝光/增益/像素格式等。
   min_detect_count / max_temp_lost / delay_time / yaw_offset_deg / pitch_offset_deg / shoot_gate_deg`
 - **运行**：`mode_override / fire_enable / bullet_speed_sim / sim_yaw_deg / sim_pitch_deg /
   sim_sweep / img_fps / jpeg_quality / img_max_side / publish_images`
-- **导航与帧**：`nav_enable / nav_max_vx / nav_max_wz / nav_timeout_ms / nav_rate_hz /
-  tx_rate_hz / frame_mode / ros2_enable`
+- **导航与帧**：`nav_enable / nav_fix_yaw / nav_max_vx / nav_max_vy / nav_max_wz / nav_timeout_ms /
+  nav_rate_hz / tx_rate_hz / frame_mode / ros2_enable`
+  - `nav_fix_yaw`（bool，默认 true）：运动选项**车体朝向（大 yaw）是否固定**——true=移动时车体朝向固定，只全向平移（vx/vy，wz=0）；false=不固定，回退差速转向（vy=0，靠 wz 转车体）。改后由 `lidar_bridge.set_nav_fix_yaw()` 立即热切（无需重启，路径保留），`/nav/status` 增 `nav_fix_yaw / nav_fix_yaw_src`。
 - **相机**：`camera.exposure_ms / gain / throughput_mbs / max_fps / roi_w / roi_h`
 
 界面显示**当前生效值**（不显示 -1 哨兵），并标注来源：

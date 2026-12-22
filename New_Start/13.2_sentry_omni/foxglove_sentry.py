@@ -685,6 +685,9 @@ class Bridge:
         if "camera" in data and isinstance(data["camera"], dict):
             self.control.setdefault("camera", {}).update(data.pop("camera"))
         self.control.update(data)
+        # 运动选项：车体朝向（大 yaw）是否固定 → Python 导航器即时热切（不等 C++，C++ 也不读这个键）
+        if isinstance(data.get("nav_fix_yaw"), bool) and LIDAR[0] is not None:
+            LIDAR[0].set_nav_fix_yaw(data["nav_fix_yaw"])
         ok = self._write_control()
         keys = ", ".join(list(data.keys())[:6]) or "(camera)"
         log("调参 %s ← %s%s" % ("已写入" if ok else "失败", topic, " [" + keys + "]"))

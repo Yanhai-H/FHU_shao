@@ -51,6 +51,9 @@ FIELDS = {
     "publish_images":     {"type": "bool", "default": True},
     # ---- 导航 / 帧
     "nav_enable":         {"type": "bool", "default": True},
+    # 运动选项：车体朝向（大 yaw）是否固定（true=全向平移 wz=0；false=差速转向 vy=0）。
+    # 由 Python lidar_bridge.set_nav_fix_yaw 热切（C++ 不读此键，不参与 apply_control）
+    "nav_fix_yaw":        {"type": "bool", "default": True},
     "nav_max_vx":         {"type": "float", "min": 0.05, "max": 3.0, "default": 1.2},
     "nav_max_vy":         {"type": "float", "min": 0.05, "max": 3.0, "default": 1.2},
     "nav_max_wz":         {"type": "float", "min": 0.05, "max": 6.0, "default": 2.0},

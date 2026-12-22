@@ -259,15 +259,31 @@ class LidarPublisher:
         self.self_margin = SELF_FILTER_MARGIN if vm is None else float(vm)
         self.lidar_flip = getattr(opts, "lidar_flip", "yz")
         self.lidar_yaw = float(getattr(opts, "lidar_yaw", 0.0) or 0.0)
-        # 全向底盘（4 轮全向轮/万向轮）：默认不平移转向、只平移；--nav-rotate 才回退 13.1 差速转向
-        self.nav_rotate = bool(getattr(opts, "nav_rotate", False))
+        # 运动选项 nav_fix_yaw：车体朝向（大 yaw）是否固定
+        #   true（默认）：全向平移不转车体，输出 vx/vy、wz 恒 0（4 轮全向轮布局）；
+        #   false：回退 13.1 差速转向（vy=0，靠 wz 转车体）。
+        # 初值取 control.json 的 nav_fix_yaw（有则优先）→ 否则 --nav-rotate 推导（默认固定）。
+        # 运行中在 tune.html 导航组改 → Bridge.on_publish → set_nav_fix_yaw() 热切。
+        self.nav_fix_yaw = not bool(getattr(opts, "nav_rotate", False))
+        self.nav_fix_yaw_src = "--nav-rotate" if getattr(opts, "nav_rotate", False) else "default"
+        cpath = str(getattr(opts, "control", "") or "")
+        if cpath:
+            try:
+                with open(cpath, "r", encoding="utf-8") as f:
+                    cj = json.load(f)
+                if isinstance(cj, dict) and isinstance(cj.get("nav_fix_yaw"), bool):
+                    self.nav_fix_yaw = bool(cj["nav_fix_yaw"])
+                    self.nav_fix_yaw_src = "control.json"
+            except (OSError, ValueError):
+                pass
+        self.nav_rotate = not self.nav_fix_yaw
         max_vx = float(getattr(opts, "nav_max_vx", 0.75))
         max_vy = float(getattr(opts, "nav_max_vy", max_vx) or max_vx)
         self.nav = Navigator(clearance=clearance,
                              max_vx=max_vx,
                              max_vy=max_vy,
                              max_w=getattr(opts, "nav_max_wz", 1.5),
-                             holonomic=not self.nav_rotate)
+                             holonomic=self.nav_fix_yaw)
         self.receiver = None
         self.stop = threading.Event()
         self.last_stamp = 0
@@ -616,6 +632,29 @@ class LidarPublisher:
         print("[nav] 目标设为 (%.2f, %.2f)" % (gx, gy), flush=True)
         return True
 
+    def set_nav_fix_yaw(self, fix):
+        """运动选项：车体朝向（大 yaw）是否固定。运行中可热切（tune.html 导航组 → control.json）。
+
+        True  = 固定（默认）：全向平移，wz 恒 0，移动时车体朝向不变；
+        False = 不固定：回退 13.1 差速转向（vy=0，靠 wz 转向）。
+        返回是否真的发生了变化；已有路径保留，下一拍按新模式重算速度。
+        """
+        fix = bool(fix)
+        if fix == self.nav_fix_yaw:
+            return False
+        self.nav_fix_yaw = fix
+        self.nav_fix_yaw_src = "control.json"
+        self.nav_rotate = not fix
+        self.nav.holonomic = fix
+        # 清掉上一模式残留分量，避免切换那一拍把旧 vy/wz 发出去
+        self.nav.vx = 0.0
+        self.nav.vy = 0.0
+        self.nav.w = 0.0
+        print("[nav] 车体朝向（大 yaw）%s → %s"
+              % ("固定" if fix else "不固定",
+                 "全向平移 wz=0（vx/vy）" if fix else "差速转向 vy=0（vx/wz）"), flush=True)
+        return True
+
     # ---------------------------------------------------------------- 导航下发
     def _nav_command(self):
         """算出这一拍要下发的 (mode, vx, vy, wz, 说明)。
@@ -657,9 +696,13 @@ class LidarPublisher:
         vx = float(np.clip(self.nav.vx, -self.o.nav_max_vx, self.o.nav_max_vx))
         vy = float(np.clip(getattr(self.nav, "vy", 0.0), -max_vy, max_vy))
         wz = float(np.clip(self.nav.w, -self.o.nav_max_wz, self.o.nav_max_wz))
-        if not self.nav_rotate and abs(wz) < 1e-9:
+        if self.nav_fix_yaw:
+            # 车体朝向固定：只平移，wz 恒 0（即使规划器残留了 w 也不许转）
             wz = 0.0
-        return 1, vx, vy, wz, ("导航(全向)" if getattr(self.nav, "holonomic", False) else "导航")
+        else:
+            # 朝向不固定（差速转向）：不横移
+            vy = 0.0
+        return 1, vx, vy, wz, ("导航(全向·朝向固定)" if self.nav_fix_yaw else "导航(差速·朝向可转)")
 
     def _nav_serial_send(self):
         """把当前 nav_out_* 编成一帧 shaobing rm_serial 59 B 写到底盘串口。
@@ -963,6 +1006,9 @@ class LidarPublisher:
             "vy": round(float(getattr(self.nav, "vy", 0.0)), 3),
             "w": round(float(self.nav.w), 3),
             "holonomic": bool(getattr(self.nav, "holonomic", False)),
+            # 运动选项：车体朝向（大 yaw）是否固定（nav_fix_yaw；true=平移不转车体）
+            "nav_fix_yaw": bool(self.nav_fix_yaw),
+            "nav_fix_yaw_src": self.nav_fix_yaw_src,
             "guide": self.nav.guide,
             # 实际往 C++ 发了什么（C++ 那边还会再限幅一次，最终值看 /sentry/nav_*）
             "nav_tx_mode": self.nav_out_mode,
