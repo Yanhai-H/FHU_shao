@@ -1,13 +1,11 @@
 [pj] 流缓冲 streamingBufferValue=999 秒（已满足，不改）
-[pj] 启动 PlotJuggler: /home/feihu/.local/bin/plotjuggler4 --mcp
-[pj] PlotJuggler 已启动（pid 2579851，MCP 端口 46015）
-[pj] start_stream: {"config": {"url": "ws://127.0.0.1:8769"}, "dataset_id": 1, "job_id": 1, "note": "topics appear as the source advertises them: list_topics. job_kill with this j
-[pj] 已连接数据流：[stream] Foxglove Bridge（dataset 1）← ws://127.0.0.1:8769
-[pj] 收到 /sentry/raw（107 个数值字段）
-[pj] 页签「航向角预测与跟随（yaw/pitch）」: 10/11 条曲线，缺: tg_yaw
-[pj] 页签「检测位置与预测位置」: 11/14 条曲线，缺: tg_x, tg_y, tg_z
-[pj] 页签「卡尔曼 / 距离」: 7/15 条曲线，缺: tg_x, tg_y, tg_z, tg_vx, tg_vy, tg_vz, tg_yaw, tg_r
-[pj] 页签「通信与打弹延迟」: 17/17 条曲线
-[pj] 页签「IMU 时间戳与对齐」: 8/8 条曲线
-[pj] 页签「相机与 USB」: 11/11 条曲线
+[pj] start_stream: {"config": {"url": "ws://127.0.0.1:8767"}, "dataset_id": 2, "job_id": 2, "note": "topics appear as the source advertises them: list_topics. job_kill with this j
+[pj] 已连接数据流：[stream] Foxglove Bridge (2)（dataset 2）← ws://127.0.0.1:8767
+[pj] 收到 /sentry/raw（136 个数值字段）
+[pj] 页签「航向角预测与跟随（yaw/pitch）」: 1/11 条曲线，缺: pred_yaw_deg, cmd_yaw_deg, gimbal_yaw_deg, err_yaw_deg, pred_pitch_deg, cmd_pitch_deg, gimbal_pitch_deg, err_pitch_deg, aim_valid, tg_w
+[pj] 页签「检测位置与预测位置」: 3/14 条曲线，缺: pnp_world_x, pnp_world_y, pnp_world_z, pnp_gimbal_x, pnp_gimbal_y, pnp_gimbal_z, aim_x, aim_y, aim_z, pnp_count, target_lock
+[pj] 页签「卡尔曼 / 距离」: 8/15 条曲线，缺: target_num, target_lock, armor_count, tg_w, tg_dist, pnp_dist, pnp_gimbal_dist
+[pj] 页签「通信与打弹延迟」: 0/17 条曲线，缺: rx_hz, fps, loop_ms, yolo_ms, tx_age_ms, delay_s, pred_dt_s, fly_s, tx_seq, tx_sent, nav_vx, nav_wz, nav_age_ms, bullet_speed, bullet_count, cmd_fire, aim_valid
+[pj] 页签「IMU 时间戳与对齐」: 0/8 条曲线，缺: imu_ts_gap_ms, imu_age_ms, rx_hz, q_img_sync, imu_ts_valid, tx_age_ms, loop_ms, fps
+[pj] 页签「相机与 USB」: 0/11 条曲线，缺: cam_exposure_ms, cam_gain, cam_capture_fps, cam_bandwidth_mbs, cam_tp_limit, cam_fps_result, cam_fps_set, cam_usb_mbps, cam_link_mbps, cam_width, cam_height
 [pj] 完成。PlotJuggler 左侧 Datasets 里选 [stream] Foxglove Bridge，曲线在 /sentry/raw/<字段>；也可以自己在左边树里拖任意字段到图上

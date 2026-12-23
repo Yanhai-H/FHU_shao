@@ -1,18 +1,19 @@
 {
-  "yolo_conf": 0.75,
+  "yolo_conf": 0.89,
   "camera": {
-    "exposure_ms": 33.0,
-    "gain": 15.8
+    "exposure_ms": 12.1,
+    "gain": 22.2,
+    "max_fps": 37.0
   },
   "delay_time": 0.025,
-  "ekf_accel_var": 400.0,
-  "ekf_meas_scale": 1.5,
+  "ekf_accel_var": 291.0,
+  "ekf_meas_scale": 0.7,
   "jpeg_quality": 73,
   "img_fps": 15.0,
   "yaml": {
     "threshold": 148.0,
     "leaving_angle": 30.0,
-    "comming_angle": 60.0,
+    "comming_angle": 52.0,
     "yaw_offset": 0.3,
     "low_speed_delay_time": 0.013,
     "judge_distance": 3.0,
@@ -20,8 +21,18 @@
     "min_lightbar_length": 8.0,
     "first_tolerance": 6.5,
     "max_rectangular_error": 25.0,
-    "max_side_ratio": 1.5
+    "max_side_ratio": 1.5,
+    "left_yaw_offset": 0.0,
+    "right_yaw_offset": 0.0,
+    "pitch_offset": -0.4,
+    "second_tolerance": 3.0
   },
-  "ekf_angular_var": 1600.0,
-  "shoot_gate_deg": 1.7
+  "ekf_angular_var": 291.0,
+  "shoot_gate_deg": 3.65,
+  "min_detect_count": 17,
+  "pitch_offset_deg": 0.0,
+  "yaw_offset_deg": 0.0,
+  "mode_override": -1,
+  "sim_sweep": true,
+  "max_temp_lost": 44
 }
