@@ -141,15 +141,57 @@ layout.log / viz.log / pj.log
 
 | Topic | JSON |
 |---|---|
-| `/map/control` | `{"action":"list"}` 刷新列表；`{"action":"set_dir","dir":"..."}` 改文件夹；`{"action":"load","file":"my_map.yaml","pose":"3.4,0.6,0"}` 导入；`{"action":"clear"}` 清除地图（省略 `action` 时按 `clear`/`dir`/`file` 自动推断） |
+| `/map/control` | 见下方「地图工作台」完整命令表（含 `list/set_dir/load/clear/view/wp_*/tour_*/auto_map_*/export`；省略 `action` 时按 `clear`/`dir`/`file` 自动推断） |
 | `/map/load` | `{"file":"my_map.yaml","pose":"3.4,0.6,0"}`（`pose` 可省略） |
 | `/map/clear` | `{}` |
 
 状态同时体现在：
 
-- `/tuning/state` 的 `map` 字段（4Hz，包含 `maps_dir / maps / static / file / name / origin / resolution / pose / state / cells_obs / cells_free / msg / msg_ok / msg_at`）；
+- `/tuning/state` 的 `map` 字段（4Hz，包含 `maps_dir / maps / static / file / name / origin / resolution / pose / state / cells_obs / cells_free / msg / msg_ok / msg_at` 及工作台字段）；
 - `/map/status`（JSON，地图命令/状态变化时发布）；
-- `/nav/status` 的 `map_static / map_file / map_origin / map_resolution`。
+- `/nav/status` 的 `map_static / map_file / map_origin / map_resolution` 及工作台字段。
+
+### 2.2.1 地图工作台（`tune.html`「地图管理」卡片下半部分，实时生效）
+
+「地图管理」卡片下半部分是**地图工作台**：显示 `/map/image` 画布，点地图即可标记点位，
+可切换建图显示模式、按点位顺序巡逻、自动移动建图、导出地图。全部无需重启，点位/显示模式/
+自动建图速度持久化在 `<maps-dir>/waypoints.json`（随地图文件夹走，重启恢复）。
+
+- **建图显示模式**（只换渲染，不改后端 SLAM）：
+  - `grid` 栅格：未知=深灰、空闲=浅灰、障碍=近黑（默认）；
+  - `cost` 代价：A* 贴墙代价热力图（蓝→绿→黄→红，离障碍越近代价越高；净空不足/障碍暗黑）；
+  - `cloud` 点云：map 系真实点云投影（青黄点，障碍淡灰作底）。
+- **标记点位**：点地图画布任意位置追加一个点位（map 系坐标，画布 ±30 m，序号按点击顺序）；
+  列表支持上移/下移/删除/设为目标/清空；点位按序连线并编号绘制在 `/map/image` 上，巡逻中当前点高亮。
+- **按点位顺序走**：从 #1 起依次 `nav.set_goal`，到点（或单点 90 s 超时）自动切下一个；
+  可勾「循环」；走完非循环自动停车；手动 `/nav/goal`、`clear`、导入/清除地图或自动建图会退出巡逻。
+- **自动移动建图**：在线建图模式下自动找 frontier（可通行空闲格 ∩ 紧邻未知区，净空只相对真实障碍
+  `grid>0` 算），按 0.5 m 桶聚类选最近/信息量大的边界，逐点探索直到无未知边界；
+  速度由「速度 m/s」框控制（0.10~2.0 m/s，默认 0.45），仅在自动建图时把下发速度限到此值，
+  与按序巡逻/手动目标互斥；渲染图上品红菱形标出当前探索目标。
+- **导出地图**：把当前栅格导出为 ROS `map_server` 格式 `<name>.pgm` + `<name>.yaml`
+  （600×600 @ 0.10 m，origin `[-30.05, -30.05, 0]`，导出再导入逐格一致），并附 `<name>.waypoints.json`
+  保存标记点位；三文件落在 `<maps-dir>`，刷新列表后可立即在「导入所选地图」加载。
+
+`/map/control` 工作台命令（都支持 `action` 字段）：
+
+| `action` | JSON 参数 | 作用 |
+|---|---|---|
+| `view` | `{"mode":"grid\|cost\|cloud"}` | 切换显示模式 |
+| `wp_add` | `{"x":1.0,"y":0.5}` 或 `{"point":[1.0,0.5]}` | 追加点位 |
+| `wp_set` | `{"points":[[x,y],...]}` | 全量替换点位 |
+| `wp_del` | `{"index":0}` | 删除指定序号点位 |
+| `wp_move` | `{"index":1,"delta":-1}` 或 `{"to":0}` | 调整顺序 |
+| `wp_clear` | `{}` | 清空点位并停巡逻 |
+| `tour_start` | `{"loop":false}` | 按点位顺序巡逻 |
+| `tour_stop` | `{}` | 停止巡逻并清目标 |
+| `auto_map_start` | `{"speed":0.45}` | 启动自动探索建图（速度可省） |
+| `auto_map_stop` | `{}` | 停止自动建图 |
+| `auto_map_speed` | `{"speed":0.45}` | 热调自动建图速度 |
+| `export` | `{"name":"my_map"}` | 导出栅格+.yaml/.pgm+点位 |
+
+状态字段（`/map/status`、`/nav/status`、`/tuning/state.map` 均有）：
+`map_view / waypoints / tour_active / tour_index / tour_loop / auto_map_active / auto_map_speed / auto_map_target`。
 
 ### 2.3 一直扫描模式（`--no-map`）
 
@@ -466,7 +508,7 @@ PlotJuggler 4 的流每 50ms 都会发 `samplesIngested(live=true)`（即使没�
 | 文件 | 作用 |
 |---|---|
 | `start.sh` | 一键启动：自检 → USB 链路检测 → 生成运行配置（合并启动项覆盖）→ 生成 Foxglove 布局 → 探测雷达 → 启可视化桥接 → 前台跑 `sentry_noros`；传入 `--control=_run/13.2_omni/control.json` |
-| `tune.html` | 全参数实时调参页面：37 项 `control.json` + 30 项 yaml 热覆盖 + 启动项覆盖 + 卡尔曼预测/推荐 + 预设 + 导出 YAML + 可选原始/二值化图像预览与原始/YOLO 反馈帧率 + **地图管理**（导入/改文件夹/清除） |
+| `tune.html` | 全参数实时调参页面：37 项 `control.json` + 30 项 yaml 热覆盖 + 启动项覆盖 + 卡尔曼预测/推荐 + 预设 + 导出 YAML + 可选原始/二值化图像预览与原始/YOLO 反馈帧率 + **地图管理与地图工作台**（导入/改文件夹/清除 + 显示模式切换 + 标记点位 + 按序巡逻 + 自动移动建图 + 导出地图） |
 | `tune132_bridge.py` | 调参服务薄封装：复用 `foxglove_sentry.py`，补「写前重读磁盘 + `tune_schema` 校验 + `/tuning/state` 4Hz 广播（含 `map` 状态）」；`--pj-ws-port` 另开 PlotJuggler 专用精简 WS 端（只发 `/sentry/raw`，10Hz 数值字段） |
 | `tune_schema.py` | `control.json` / `yaml` / 启动项字段类型校验与清洗（不夹紧） |
 | `pj_connect.py` | PlotJuggler 4 适配：MCP 连接/建 6 页签/停流；写流缓冲 999s；`--freeze/--resume` 自动点暂停流按钮；`--launch/--status/--stop/--unload/--no-tabs/--stream-buffer/--restart` |

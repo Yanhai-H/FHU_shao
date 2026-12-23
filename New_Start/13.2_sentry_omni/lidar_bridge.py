@@ -37,7 +37,8 @@ from nav_scene import build as build_nav_scene
 from robot_model import (BODY_HEIGHT, BODY_LEN, BODY_WIDTH, FOOTPRINT_RADIUS,
                          LIDAR_HEIGHT, LIDAR_X, LIDAR_Y, SELF_FILTER_MARGIN,
                          base_from_lidar)
-from slam2d import CENTER, RES, SIZE, Mapper, Navigator, rotation
+from slam2d import (CENTER, RES, SIZE, Mapper, Navigator, _plan_grid,
+                    frontier_target, rotation)
 
 # foxglove.PointCloud 的 Field.type：1=uint8 2=int8 3=uint16 4=int16 5=uint32 6=int32 7=float32 8=float64
 F32 = 7
@@ -130,18 +131,50 @@ def list_map_files(maps_dir):
 
 
 # --------------------------------------------------------------------- 地图渲染
-def render_map_png(mapper, nav, scale=2):
-    """占据栅格 + 路径 + 机器人 + 目标 → PNG。
+MAP_VIEWS = ("grid", "cost", "cloud")   # 栅格 / 代价（A*贴墙代价）/ 点云投影
 
-    颜色：未知=深灰、空闲=浅灰、障碍=近黑、路径=橙、机器人=青色箭头、目标=红圈。
+
+def render_map_png(mapper, nav, scale=2, view="grid", cloud_xy=None,
+                   waypoints=None, tour_index=-1, tour_active=False,
+                   auto_target=None, auto_speed=None):
+    """地图底图 + 路径 + 机器人 + 目标 + 标记点位 → PNG。
+
+    view：
+      * grid  占据栅格：未知=深灰、空闲=浅灰、障碍=近黑（默认，与旧版一致）；
+      * cost  A* 贴墙代价热力图：可通行=蓝→绿→黄→红（离障碍越近代价越高），
+              净空不足/障碍=暗黑/深红；
+      * cloud 点云投影：map 系真实点云打成青色点，障碍淡灰作底。
+    叠加层（三种模式一致）：A* 路径=橙、航迹=棕、目标=红圈、车体足迹=黄箭头、
+      雷达中心=青点、标记点位= numbered 圆点+顺序连线、自动探索目标=品红菱形。
     栅格 grid[y][x]，y 向上；图像行向下，所以最后 flipud 一次。
     """
     import cv2
 
     g = mapper.grid
-    img = np.full((SIZE, SIZE, 3), (46, 46, 52), np.uint8)     # 未知
-    img[g < 0] = (196, 200, 200)                                # 空闲
-    img[g > 0] = (18, 18, 20)                                   # 障碍
+    view = view if view in MAP_VIEWS else "grid"
+    if view == "cost":
+        cache = _plan_grid(mapper, nav.clearance)
+        walk, weight = cache["walk"], cache["weight"]
+        # 代价 1.0..3.2 → 蓝(低)→绿→黄→红(高)
+        t = np.clip((weight - 1.0) / 2.2, 0.0, 1.0)
+        img = np.empty((SIZE, SIZE, 3), np.uint8)
+        img[:, :, 0] = (40 + 215 * t).astype(np.uint8)                      # B
+        img[:, :, 1] = (120 + 100 * np.sin(t * math.pi)).astype(np.uint8)   # G
+        img[:, :, 2] = (220 - 190 * t).astype(np.uint8)                     # R
+        img[~walk] = (35, 20, 45)                                           # 净空不足/障碍：暗紫黑
+        img[g > 0] = (12, 12, 14)                                           # 障碍：近黑
+    elif view == "cloud":
+        img = np.full((SIZE, SIZE, 3), (28, 30, 36), np.uint8)              # 深底
+        img[g > 0] = (58, 58, 64)                                           # 障碍淡灰作参照
+        cld = np.asarray(cloud_xy, dtype=float).reshape(-1, 2) if cloud_xy is not None else np.empty((0, 2))
+        if len(cld):
+            cc = np.rint(cld / RES).astype(int) + CENTER
+            okc = (cc[:, 0] >= 0) & (cc[:, 0] < SIZE) & (cc[:, 1] >= 0) & (cc[:, 1] < SIZE)
+            img[cc[okc, 1], cc[okc, 0]] = (235, 220, 110)                   # 点云：青黄
+    else:
+        img = np.full((SIZE, SIZE, 3), (46, 46, 52), np.uint8)              # 未知
+        img[g < 0] = (196, 200, 200)                                        # 空闲
+        img[g > 0] = (18, 18, 20)                                           # 障碍
 
     def to_px(pt):
         c = (np.asarray(pt) / RES).round().astype(int) + CENTER
@@ -153,10 +186,39 @@ def render_map_png(mapper, nav, scale=2):
     if mapper.trail and len(mapper.trail) >= 2:
         pts = np.array([to_px(p) for p in mapper.trail], np.int32)
         cv2.polylines(img, [pts], False, (120, 90, 60), 1, cv2.LINE_8)
+
+    # 标记点位（按序连线 + 编号圆点）；巡逻中当前目标加亮
+    wps = waypoints or []
+    if wps:
+        valid = []
+        for p in wps:
+            try:
+                x, y = float(p[0]), float(p[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if math.isfinite(x) and math.isfinite(y):
+                valid.append((x, y))
+        if len(valid) >= 2:
+            pts = np.array([to_px(p) for p in valid], np.int32)
+            cv2.polylines(img, [pts], False, (90, 210, 90), 1, cv2.LINE_AA)
+        for i, p in enumerate(valid):
+            px, py = to_px(p)
+            active = bool(tour_active) and i == tour_index
+            col = (80, 255, 80) if active else (60, 220, 90)
+            cv2.circle(img, (px, py), 6 if active else 4, col, 2 if active else 1, cv2.LINE_AA)
+            cv2.putText(img, str(i + 1), (px + 6, py - 6), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.35, (255, 255, 255), 1, cv2.LINE_AA)
+
     if nav.goal is not None:
         gx, gy = to_px(nav.goal)
         cv2.circle(img, (gx, gy), 4, (60, 60, 240), 1, cv2.LINE_AA)
         cv2.drawMarker(img, (gx, gy), (60, 60, 240), cv2.MARKER_CROSS, 10, 1)
+    if auto_target is not None:
+        ax, ay = to_px(auto_target)
+        cv2.drawMarker(img, (ax, ay), (230, 60, 230), cv2.MARKER_DIAMOND, 12, 2, cv2.LINE_AA)
+        label = "AUTO %.2f" % auto_speed if auto_speed is not None else "AUTO"
+        cv2.putText(img, label, (ax + 8, ay - 8), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.35, (230, 120, 230), 1, cv2.LINE_AA)
 
     # 车体足迹（实测 0.57225×0.53631 m，中心在底盘中心随 yaw 旋转）+ 中心箭头
     bx, by, heading = mapper.base_pose()
@@ -327,6 +389,21 @@ class LidarPublisher:
         self.manual = None
         self.manual_seq = 0
         self._manual_timeout_logged = False
+        # ---- 地图工作台：显示模式 / 标记点位 / 按序巡逻 / 自动探索建图 / 导出 ----
+        self.map_view = "grid"              # grid 栅格 / cost 代价 / cloud 点云
+        self.waypoints = []                 # [[x, y], ...] map 系，米
+        self.tour_active = False
+        self.tour_index = -1
+        self.tour_loop = False
+        self.tour_point_since = 0.0         # 当前点开始计时（超时防卡死）
+        self.auto_map_active = False
+        self.auto_map_speed = 0.45          # m/s，自动探索建图速度上限
+        self.auto_map_target = None
+        self.auto_map_blacklist = set()     # 判定不可达的候选点
+        self._auto_point_since = 0.0
+        self._last_cloud_xy = None          # 最近一帧 map 系 2D 点云（cloud 模式渲染）
+        self._wp_file = os.path.join(self.maps_dir, "waypoints.json")
+        self._load_workbench()
 
     def _resolve_map_path(self, path):
         """把地图路径解析成绝对路径：绝对路径原样；否则依次试 地图目录 / 项目根 / 13.2目录 / cwd。"""
@@ -405,6 +482,17 @@ class LidarPublisher:
             "msg": self.map_msg,
             "msg_ok": bool(self.map_msg_ok),
             "msg_at": self.map_msg_at,
+            # 地图工作台状态
+            "map_view": self.map_view,
+            "waypoints": [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in self.waypoints],
+            "tour_active": bool(self.tour_active),
+            "tour_index": self.tour_index,
+            "tour_loop": bool(self.tour_loop),
+            "auto_map_active": bool(self.auto_map_active),
+            "auto_map_speed": round(float(self.auto_map_speed), 3),
+            "auto_map_target": (None if self.auto_map_target is None
+                                else [round(float(self.auto_map_target[0]), 2),
+                                      round(float(self.auto_map_target[1]), 2)]),
         }
         return info
 
@@ -421,10 +509,12 @@ class LidarPublisher:
             self._set_map_msg(False, "地图文件夹不存在: %s" % text)
             return False
         self.maps_dir = found
+        self._wp_file = os.path.join(found, "waypoints.json")
         self._map_list_at = 0.0
         self._map_files = list_map_files(found)
-        self._set_map_msg(True, "地图文件夹已切换为 %s（%d 个地图文件）"
-                          % (found, len(self._map_files)))
+        self._load_workbench()
+        self._set_map_msg(True, "地图文件夹已切换为 %s（%d 个地图文件，%d 个点位）"
+                          % (found, len(self._map_files), len(self.waypoints)))
         return True
 
     def load_map_runtime(self, path, pose_text=""):
@@ -453,6 +543,10 @@ class LidarPublisher:
             self.mapper = m
             self.current_map_path = full
             self.nav.clear()
+            self.tour_active = False
+            self.tour_index = -1
+            self.auto_map_active = False
+            self.auto_map_target = None
             self.last_png_stamp = 0
             self._last_idle_map = 0.0
             self.state = "静态地图已加载，等待雷达"
@@ -473,6 +567,10 @@ class LidarPublisher:
             self.mapper.status = ("扫描模式（--no-map）：等待雷达扫描"
                                   if self.mapper.scan_only else "地图已清除，等待扫描")
             self.nav.clear()
+            self.tour_active = False
+            self.tour_index = -1
+            self.auto_map_active = False
+            self.auto_map_target = None
             self.last_png_stamp = 0
             self._last_idle_map = 0.0
             if self.receiver is None:
@@ -524,8 +622,50 @@ class LidarPublisher:
             ok = self.load_map_runtime(f, data.get("pose") or data.get("map_pose") or "")
         elif action == "clear":
             ok = self.clear_map_runtime()
+        elif action in ("view", "map_view"):
+            ok = self.set_map_view(data.get("mode") or data.get("view") or data.get("map_view"))
+        elif action in ("wp_add", "add_point", "add_wp"):
+            pt = data.get("point") or data.get("xy")
+            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                ok = self.wp_add(pt[0], pt[1])
+            else:
+                ok = self.wp_add(data.get("x"), data.get("y"))
+        elif action in ("wp_set", "set_points", "set_wp"):
+            ok = self.wp_set(data.get("points") if data.get("points") is not None
+                             else data.get("waypoints"))
+        elif action in ("wp_del", "del_point", "remove_point"):
+            ok = self.wp_del(data.get("index"))
+        elif action in ("wp_move", "move_point"):
+            idx = data.get("index")
+            if data.get("to") is not None:
+                try:
+                    ok = self.wp_move(idx, int(data["to"]) - int(idx))
+                except (TypeError, ValueError):
+                    ok = False
+            else:
+                ok = self.wp_move(idx, data.get("delta", 0))
+        elif action in ("wp_clear", "clear_points"):
+            ok = self.wp_clear()
+        elif action in ("tour_start", "start_tour"):
+            ok = self.start_tour(loop=data.get("loop", False))
+        elif action in ("tour_stop", "stop_tour"):
+            self.stop_tour()
+            ok = True
+        elif action in ("auto_map_start", "start_auto_map", "auto_map"):
+            ok = self.start_auto_map(data.get("speed"))
+        elif action in ("auto_map_stop", "stop_auto_map"):
+            self.stop_auto_map()
+            ok = True
+        elif action in ("auto_map_speed", "set_auto_speed"):
+            ok = self.set_auto_map_speed(data.get("speed"))
+        elif action in ("export", "export_map", "save_map"):
+            res = self.export_map(data.get("name") or data.get("file") or "")
+            ok = bool(res.get("ok"))
         else:
-            self._set_map_msg(False, "未知地图命令 action=%s（可用 list/set_dir/load/clear）" % action)
+            self._set_map_msg(False, "未知地图命令 action=%s（可用 list/set_dir/load/clear/"
+                                    "view/wp_add/wp_set/wp_del/wp_move/wp_clear/"
+                                    "tour_start/tour_stop/auto_map_start/auto_map_stop/"
+                                    "auto_map_speed/export）" % action)
             ok = False
         self._publish_map_status()
         return {"ok": bool(ok), "message": self.map_msg, "map": self.get_map_info(False)}
@@ -538,6 +678,322 @@ class LidarPublisher:
             self.hub.publish("/map/status", info, ts_ns=info["stamp_ns"])
         except Exception as e:
             print("[map] 发布 /map/status 失败:", e, flush=True)
+
+    # ---------------------------------------------------------------- 地图工作台
+    def _load_workbench(self):
+        """从地图文件夹的 waypoints.json 恢复点位 / 显示模式 / 自动建图速度。"""
+        try:
+            with open(self._wp_file, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                pts = d.get("waypoints")
+                if isinstance(pts, list):
+                    self.waypoints = [p for p in pts
+                                      if isinstance(p, (list, tuple)) and len(p) >= 2
+                                      and all(isinstance(v, (int, float)) and math.isfinite(v)
+                                              for v in p[:2])]
+                v = d.get("map_view")
+                if v in MAP_VIEWS:
+                    self.map_view = v
+                sp = d.get("auto_map_speed")
+                if isinstance(sp, (int, float)) and not isinstance(sp, bool):
+                    self.auto_map_speed = float(np.clip(sp, 0.10, 2.0))
+        except (OSError, ValueError):
+            pass
+
+    def _save_workbench(self):
+        """把点位 / 显示模式 / 自动建图速度写盘（随地图文件夹走，重启可恢复）。"""
+        try:
+            os.makedirs(self.maps_dir, exist_ok=True)
+            tmp = self._wp_file + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"waypoints": [[round(float(p[0]), 3), round(float(p[1]), 3)]
+                                         for p in self.waypoints],
+                           "map_view": self.map_view,
+                           "auto_map_speed": self.auto_map_speed}, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, self._wp_file)
+            return True
+        except OSError as e:
+            print("[map] 保存点位失败:", e, flush=True)
+            return False
+
+    def _refresh_map(self):
+        """地图/点位/模式变化后重发图像与状态。"""
+        self._publish_map(time.time_ns())
+        self._publish_map_status()
+
+    def set_map_view(self, mode):
+        mode = str(mode or "grid").strip().lower()
+        if mode not in MAP_VIEWS:
+            self._set_map_msg(False, "未知显示模式 %s（可用 grid/cost/cloud）" % mode)
+            return False
+        self.map_view = mode
+        self._save_workbench()
+        names = {"grid": "栅格", "cost": "代价（A*贴墙代价）", "cloud": "点云投影"}
+        self._set_map_msg(True, "地图显示模式 → %s" % names[mode])
+        self._refresh_map()
+        return True
+
+    @staticmethod
+    def _norm_xy(x, y):
+        try:
+            x, y = float(x), float(y)
+        except (TypeError, ValueError):
+            return None
+        return (x, y) if math.isfinite(x) and math.isfinite(y) else None
+
+    def wp_add(self, x, y):
+        pt = self._norm_xy(x, y)
+        if pt is None:
+            self._set_map_msg(False, "点位需要有限数值 x/y")
+            return False
+        self.waypoints.append([round(pt[0], 3), round(pt[1], 3)])
+        self._save_workbench()
+        self._set_map_msg(True, "新增点位 #%d (%.2f, %.2f)" % (len(self.waypoints), pt[0], pt[1]))
+        self._refresh_map()
+        return True
+
+    def wp_set(self, points):
+        if not isinstance(points, list):
+            self._set_map_msg(False, "points 必须是 [[x,y], ...]")
+            return False
+        out = []
+        for p in points:
+            if not isinstance(p, (list, tuple)) or len(p) < 2:
+                self._set_map_msg(False, "点位格式应为 [x, y]")
+                return False
+            pt = self._norm_xy(p[0], p[1])
+            if pt is None:
+                self._set_map_msg(False, "点位需要有限数值 x/y")
+                return False
+            out.append([round(pt[0], 3), round(pt[1], 3)])
+        self.waypoints = out
+        self._save_workbench()
+        self._set_map_msg(True, "已设置 %d 个标记点位" % len(out))
+        self._refresh_map()
+        return True
+
+    def wp_del(self, index):
+        try:
+            i = int(index)
+        except (TypeError, ValueError):
+            i = -1
+        if not (0 <= i < len(self.waypoints)):
+            self._set_map_msg(False, "点位序号 %s 越界" % index)
+            return False
+        removed = self.waypoints.pop(i)
+        if self.tour_active:
+            self.stop_tour()
+        self._save_workbench()
+        self._set_map_msg(True, "已删除点位 #%d (%.2f, %.2f)" % (i + 1, removed[0], removed[1]))
+        self._refresh_map()
+        return True
+
+    def wp_move(self, index, delta):
+        try:
+            i, d = int(index), int(delta)
+        except (TypeError, ValueError):
+            return False
+        j = i + d
+        if not (0 <= i < len(self.waypoints) and 0 <= j < len(self.waypoints)):
+            return False
+        self.waypoints[i], self.waypoints[j] = self.waypoints[j], self.waypoints[i]
+        self._save_workbench()
+        self._refresh_map()
+        return True
+
+    def wp_clear(self):
+        self.waypoints = []
+        self.stop_tour()
+        self._save_workbench()
+        self._set_map_msg(True, "标记点位已清空")
+        self._refresh_map()
+        return True
+
+    def start_tour(self, loop=False):
+        """按标记点位顺序依次走；到点自动切下一个。与自动建图/手动目标互斥。"""
+        if getattr(self.mapper, "scan_only", False):
+            self._set_map_msg(False, "一直扫描模式（--no-map）不能导航，先导入地图")
+            return False
+        if not self.waypoints:
+            self._set_map_msg(False, "没有标记点位，无法按序巡逻")
+            return False
+        self.stop_auto_map(silent=True)
+        self.tour_active = True
+        self.tour_loop = bool(loop)
+        self.tour_index = 0
+        self.tour_point_since = time.monotonic()
+        self.nav.set_goal(self.waypoints[0])
+        self._set_map_msg(True, "按序巡逻已启动：共 %d 个点%s"
+                          % (len(self.waypoints), "（循环）" if self.tour_loop else ""))
+        self._publish_map_status()
+        return True
+
+    def stop_tour(self, silent=False):
+        changed = self.tour_active
+        self.tour_active = False
+        self.tour_index = -1
+        if changed:
+            self.nav.clear()
+            if not silent:
+                self._set_map_msg(True, "按序巡逻已停止")
+                self._publish_map_status()
+        return changed
+
+    def _tour_tick(self):
+        """每帧检查巡逻点是否到达/超时，若是则切下一个点。"""
+        if not self.tour_active or not self.waypoints:
+            return
+        now = time.monotonic()
+        arrived = (self.nav.goal is None or self.nav.dist <= self.o.nav_arrive)
+        timed_out = now - self.tour_point_since > 90.0
+        if not (arrived or timed_out):
+            return
+        nxt = self.tour_index + 1
+        if nxt >= len(self.waypoints):
+            if self.tour_loop:
+                nxt = 0
+            else:
+                self.stop_tour()
+                self._set_map_msg(True, "按序巡逻完成（%d 个点）" % len(self.waypoints))
+                self._publish_map_status()
+                return
+        self.tour_index = nxt
+        self.tour_point_since = now
+        self.nav.set_goal(self.waypoints[nxt])
+        print("[nav] 巡逻 → 点位 #%d/%d (%.2f, %.2f)%s"
+              % (nxt + 1, len(self.waypoints), self.waypoints[nxt][0],
+                 self.waypoints[nxt][1], "（超时跳过）" if timed_out else ""), flush=True)
+
+    def set_auto_map_speed(self, speed):
+        try:
+            v = float(speed)
+        except (TypeError, ValueError):
+            self._set_map_msg(False, "自动建图速度需要数值")
+            return False
+        v = float(np.clip(v, 0.10, 2.0))
+        self.auto_map_speed = v
+        self._save_workbench()
+        self._set_map_msg(True, "自动建图速度 → %.2f m/s" % v)
+        self._publish_map_status()
+        return True
+
+    def start_auto_map(self, speed=None):
+        """在线建图模式下自动探索未知区；速度可控，按 frontier 逐点走。"""
+        if getattr(self.mapper, "scan_only", False):
+            self._set_map_msg(False, "一直扫描模式（--no-map）不建图，无法自动建图")
+            return False
+        if speed is not None:
+            self.set_auto_map_speed(speed)
+        self.stop_tour(silent=True)
+        self.auto_map_active = True
+        self.auto_map_target = None
+        self.auto_map_blacklist.clear()
+        self._auto_point_since = time.monotonic()
+        self.nav.clear()
+        self._set_map_msg(True, "自动移动建图已启动（速度 %.2f m/s）" % self.auto_map_speed)
+        self._publish_map_status()
+        return True
+
+    def stop_auto_map(self, silent=False):
+        changed = self.auto_map_active
+        self.auto_map_active = False
+        self.auto_map_target = None
+        if changed:
+            self.nav.clear()
+            if not silent:
+                self._set_map_msg(True, "自动移动建图已停止")
+                self._publish_map_status()
+        return changed
+
+    def _auto_map_tick(self, info):
+        """每帧驱动自动探索：定位失败停车；无目标则选 frontier；卡住则换点。"""
+        if not self.auto_map_active:
+            return
+        if getattr(self.mapper, "scan_only", False) or not info["ok"]:
+            self.nav.vx = self.nav.vy = self.nav.w = 0.0
+            return
+        now = time.monotonic()
+        if self.nav.goal is not None:
+            if self.nav.dist <= self.o.nav_arrive or now - self._auto_point_since > 60.0:
+                if now - self._auto_point_since > 60.0 and self.auto_map_target is not None:
+                    self.auto_map_blacklist.add((round(self.auto_map_target[0], 1),
+                                                 round(self.auto_map_target[1], 1)))
+                self.nav.clear()
+                self.auto_map_target = None
+            else:
+                return
+        target = frontier_target(self.mapper, self.nav.clearance,
+                                 exclude=self.auto_map_blacklist)
+        if target is None and self.auto_map_blacklist:
+            # 黑名单过严时放宽一次，避免误判"建图完成"
+            target = frontier_target(self.mapper, self.nav.clearance)
+        if target is None:
+            self.stop_auto_map(silent=True)
+            self._set_map_msg(True, "自动建图完成：未发现可通行未知边界")
+            self._refresh_map()
+            return
+        self.auto_map_target = target
+        self._auto_point_since = now
+        self.nav.set_goal(target)
+        print("[auto_map] 探索目标 (%.2f, %.2f)，速度 %.2f m/s"
+              % (target[0], target[1], self.auto_map_speed), flush=True)
+
+    def export_map(self, name=""):
+        """导出当前栅格为 ROS map_server 格式 .yaml/.pgm + 标记点位 .waypoints.json。
+
+        栅格 600×600 @0.10 m，原点 [-30.05,-30.05,0]：导出再导入逐格一致。
+        返回 {"ok", "name", "dir", "files", "message"}；失败保留原样。
+        """
+        import re
+        stem = re.sub(r"[^A-Za-z0-9_.-]", "_", str(name or "").strip())
+        if not stem:
+            stem = "map_" + time.strftime("%Y%m%d_%H%M%S")
+        if stem.lower().endswith((".yaml", ".yml", ".pgm")):
+            stem = os.path.splitext(stem)[0]
+        try:
+            os.makedirs(self.maps_dir, exist_ok=True)
+            pgm = os.path.join(self.maps_dir, stem + ".pgm")
+            yaml_path = os.path.join(self.maps_dir, stem + ".yaml")
+            wp_path = os.path.join(self.maps_dir, stem + ".waypoints.json")
+            with self.map_lock:
+                g = self.mapper.grid.copy()
+            # grid>0 障碍→0(黑)、<0 空闲→254(白)、==0 未知→205(灰)
+            pix = np.full((SIZE, SIZE), 205, np.uint8)
+            pix[g < 0] = 254
+            pix[g > 0] = 0
+            pix = np.flipud(pix)   # grid[y][x] y 向上 → PGM 行 0 在顶(+y)
+            with open(pgm, "wb") as f:
+                f.write(("P5\n%d %d\n255\n" % (SIZE, SIZE)).encode("ascii"))
+                f.write(np.ascontiguousarray(pix).tobytes())
+            ox = -CENTER * RES - RES / 2
+            with open(yaml_path, "w", encoding="utf-8") as f:
+                f.write("image: %s.pgm\nresolution: %.3f\norigin: [%.3f, %.3f, 0.000]\n"
+                        "negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\nmode: trinary\n"
+                        % (stem, RES, ox, ox))
+            with open(wp_path, "w", encoding="utf-8") as f:
+                json.dump({"waypoints": [[round(float(p[0]), 3), round(float(p[1]), 3)]
+                                         for p in self.waypoints],
+                           "map_view": self.map_view,
+                           "auto_map_speed": self.auto_map_speed},
+                          f, ensure_ascii=False, indent=2)
+            self._map_list_at = 0.0
+            self._scan_maps(force=True)
+            res = {"ok": True, "name": stem, "dir": self.maps_dir,
+                   "files": [os.path.basename(pgm), os.path.basename(yaml_path),
+                             os.path.basename(wp_path)],
+                   "obstacles": int(np.count_nonzero(g > 0)),
+                   "waypoints": len(self.waypoints),
+                   "message": "已导出 %s（栅格 %d×%d @%.2fm，障碍 %d 格，点位 %d 个）"
+                              % (stem, SIZE, SIZE, RES, int(np.count_nonzero(g > 0)),
+                                 len(self.waypoints))}
+            self._set_map_msg(True, res["message"])
+            self._publish_map_status()
+            return res
+        except OSError as e:
+            self._set_map_msg(False, "导出地图失败: %s" % e)
+            self._publish_map_status()
+            return {"ok": False, "message": self.map_msg}
 
     # ---------------------------------------------------------------- 生命周期
     def start(self):
@@ -620,6 +1076,8 @@ class LidarPublisher:
             print("[nav] 手动速度已停（车速按 mode=0 停，目标点未清）", flush=True)
             return True
         if j.get("clear"):
+            self.stop_tour(silent=True)
+            self.stop_auto_map(silent=True)
             self.nav.clear()
             print("[nav] 目标已清除", flush=True)
             return True
@@ -635,6 +1093,9 @@ class LidarPublisher:
             print("[nav] 当前为一直扫描模式（--no-map）：不建图/不定位/不规划，目标被忽略"
                   "（可先在 tune.html 导入地图）", flush=True)
             return False
+        # 手动指定目标 → 退出按序巡逻/自动建图，避免抢目标
+        self.stop_tour(silent=True)
+        self.stop_auto_map(silent=True)
         self.nav.set_goal((gx, gy))
         print("[nav] 目标设为 (%.2f, %.2f)" % (gx, gy), flush=True)
         return True
@@ -733,8 +1194,14 @@ class LidarPublisher:
         # 这时 nav.vx/nav.vy/nav.w 还是上一拍的残留或 0，绝不能发 mode=1 让电控以为是"正在导航"。
         if len(self.nav.path) < 2:
             return 0, 0.0, 0.0, 0.0, "无路径（%s）" % (self.nav.guide or "未规划")
-        vx = float(np.clip(self.nav.vx, -self.o.nav_max_vx, self.o.nav_max_vx))
-        vy = float(np.clip(getattr(self.nav, "vy", 0.0), -max_vy, max_vy))
+        lim_vx = self.o.nav_max_vx
+        lim_vy = max_vy
+        if self.auto_map_active:
+            # 自动探索建图：限速到 auto_map_speed（同时不超过导航上限）
+            lim_vx = min(lim_vx, self.auto_map_speed)
+            lim_vy = min(lim_vy, self.auto_map_speed)
+        vx = float(np.clip(self.nav.vx, -lim_vx, lim_vx))
+        vy = float(np.clip(getattr(self.nav, "vy", 0.0), -lim_vy, lim_vy))
         wz = float(np.clip(self.nav.w, -self.o.nav_max_wz, self.o.nav_max_wz))
         if self.nav_fix_yaw:
             # 车体朝向固定：只平移，wz 恒 0（即使规划器残留了 w 也不许转）
@@ -742,7 +1209,9 @@ class LidarPublisher:
         else:
             # 朝向不固定（差速转向）：不横移
             vy = 0.0
-        return 1, vx, vy, wz, ("导航(全向·朝向固定)" if self.nav_fix_yaw else "导航(差速·朝向可转)")
+        why = "自动建图 %.2fm/s" % self.auto_map_speed if self.auto_map_active else (
+            "导航(全向·朝向固定)" if self.nav_fix_yaw else "导航(差速·朝向可转)")
+        return 1, vx, vy, wz, why
 
     def _nav_serial_send(self):
         """把当前 nav_out_* 编成一帧 shaobing rm_serial 59 B 写到底盘串口。
@@ -863,6 +1332,10 @@ class LidarPublisher:
                     self.mapper = (self._make_mapper(self.current_map_path)
                                    if self.current_map_path else self._new_online_mapper())
                     self.nav.clear()
+                    self.tour_active = False
+                    self.tour_index = -1
+                    self.auto_map_active = False
+                    self.auto_map_target = None
                     print("[lidar] 设备代数 %d，%s" % (
                         self.generation,
                         "重新加载静态地图" if getattr(self.mapper, "static", False)
@@ -908,7 +1381,12 @@ class LidarPublisher:
         self.hub.publish("/map/cells", encode_points(cells, stamp),
                          ts_ns=stamp, schema_name="foxglove.PointCloud",
                          schema_obj=POINT_SCHEMA)
-        png = render_map_png(self.mapper, self.nav, scale=self.o.map_scale)
+        png = render_map_png(self.mapper, self.nav, scale=self.o.map_scale,
+                             view=self.map_view, cloud_xy=self._last_cloud_xy,
+                             waypoints=self.waypoints, tour_index=self.tour_index,
+                             tour_active=self.tour_active,
+                             auto_target=(self.auto_map_target if self.auto_map_active else None),
+                             auto_speed=(self.auto_map_speed if self.auto_map_active else None))
         if png:
             self.hub.publish("/map/image", {
                 "timestamp": _hdr(stamp), "frame_id": "map", "format": "png",
@@ -940,7 +1418,13 @@ class LidarPublisher:
             self.state = "扫描中（--no-map 仅实时扫描）"
         elif info["ok"]:
             self.nav.tick(self.mapper)
-            if self.nav.goal is not None:
+            self._tour_tick()
+            self._auto_map_tick(info)
+            if self.auto_map_active:
+                self.state = "自动建图中（%.2f m/s）" % self.auto_map_speed
+            elif self.tour_active:
+                self.state = "按序巡逻中（#%d/%d）" % (self.tour_index + 1, len(self.waypoints))
+            elif self.nav.goal is not None:
                 self.state = "导航中"
             elif getattr(self.mapper, "static", False):
                 self.state = "定位中(静态地图)"
@@ -956,6 +1440,7 @@ class LidarPublisher:
             self.last_cloud_stamp = stamp
             # 与 slam2d 里同一套旋转：lidar->map 是 pts @ R(yaw) + t
             world = pts3[:, :2] @ rotation(float(self.mapper.pose[2])) + self.mapper.pose[:2]
+            self._last_cloud_xy = subsample(world, 8000)
             cloud = np.column_stack((world, pts3[:, 2] + LIDAR_HEIGHT))
             cloud = subsample(cloud, self.o.cloud_max)
             self.hub.publish("/lidar/points", encode_points(cloud, stamp),
@@ -1070,6 +1555,17 @@ class LidarPublisher:
             "nav_manual_seq": self.manual_seq,
             "nav_manual_left_ms": (round((self.manual[3] - time.monotonic()) * 1e3, 0)
                                    if self.manual is not None else 0),
+            # 地图工作台：显示模式 / 标记点位 / 按序巡逻 / 自动探索建图
+            "map_view": self.map_view,
+            "waypoints": [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in self.waypoints],
+            "tour_active": bool(self.tour_active),
+            "tour_index": self.tour_index,
+            "tour_loop": bool(self.tour_loop),
+            "auto_map_active": bool(self.auto_map_active),
+            "auto_map_speed": round(float(self.auto_map_speed), 3),
+            "auto_map_target": (None if self.auto_map_target is None
+                                else [round(float(self.auto_map_target[0]), 2),
+                                      round(float(self.auto_map_target[1]), 2)]),
         }, ts_ns=int(stamp) if stamp else time.time_ns())
 
 

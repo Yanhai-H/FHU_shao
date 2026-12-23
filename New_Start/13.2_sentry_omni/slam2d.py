@@ -632,6 +632,76 @@ def _route(self, goal, clearance):
 Mapper.route = _route
 
 
+def frontier_target(mapper, clearance=None, exclude=None, min_dist=0.9):
+    """自动探索建图：从「未知格 ∩ 紧邻可通行空闲区」的边界里挑一个目标点。
+
+    返回 (x, y)（map 系底盘中心目标，米）；没有可探索边界返回 None。
+    * 只用真实栅格：未知=0、空闲<0、障碍>0；可通行区由 _plan_grid 的 walk（净空）决定；
+    * 边界格 = 未知格，8 邻域内有 walk 空闲格；按 0.5 m 桶聚类，桶心作为候选；
+    * 过滤离底盘中心太近（避免原地打转）与 exclude 里已判定不可达的点；
+    * 评分 = 距离 - 0.04×桶内边界格数（兼顾"就近探索"与"信息量大的大边界"）。
+    """
+    grid = mapper.grid
+    unknown = grid == 0
+    free = grid < 0
+    if not unknown.any() or not free.any():
+        return None
+    cl = FOOTPRINT_RADIUS if clearance is None or float(clearance) <= 0 else float(clearance)
+    # 探索时未知区不是硬障碍：净空只相对真实障碍（grid>0）算，否则紧邻未知界的
+    # 空闲格会被误判为净空不足，frontier 全被过滤掉。
+    open_space = grid <= 0
+    xs = np.flatnonzero(open_space.any(axis=0))
+    ys = np.flatnonzero(open_space.any(axis=1))
+    walk = np.zeros_like(open_space)
+    if len(xs) and len(ys):
+        region = np.s_[ys[0]:ys[-1] + 1, xs[0]:xs[-1] + 1]
+        dist = distance_transform_edt(np.pad(open_space[region], 1))[1:-1, 1:-1] * RES
+        walk[region] = dist > cl
+    # 边界格 = 可通行空闲格（满足净空）且 8 邻域内有未知格 → 目标一定可达
+    near_unknown = np.zeros_like(unknown)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dx == 0 and dy == 0:
+                continue
+            ys = slice(max(0, dy), SIZE + min(0, dy))
+            xs = slice(max(0, dx), SIZE + min(0, dx))
+            yt = slice(max(0, -dy), SIZE + min(0, -dy))
+            xt = slice(max(0, -dx), SIZE + min(0, -dx))
+            near_unknown[ys, xs] |= unknown[yt, xt]
+    fy, fx = np.nonzero(walk & near_unknown & free)
+    if not len(fx):
+        return None
+    bx, by, _ = mapper.base_pose()
+    # 0.5 m 桶（5 格）聚类：把边界格归桶，桶内选离桶心最近的可通行格作候选
+    bucket = 5
+    key = (fx // bucket).astype(np.int64) * 10000 + (fy // bucket).astype(np.int64)
+    order = np.argsort(key, kind="stable")
+    ks, starts = np.unique(key[order], return_index=True)
+    counts = np.diff(np.append(starts, len(key)))
+    cand = []
+    skip = set(exclude or ())
+    for k, st, cnt in zip(ks, starts, counts):
+        idx = order[st:st + cnt]
+        mx, my = float(fx[idx].mean()), float(fy[idx].mean())
+        j = int(np.argmin((fx[idx] - mx) ** 2 + (fy[idx] - my) ** 2))
+        gx, gy = int(fx[idx[j]]), int(fy[idx[j]])
+        if not (0 <= gx < SIZE and 0 <= gy < SIZE) or not walk[gy, gx]:
+            continue
+        pt = world((gx, gy))
+        d = math.hypot(float(pt[0]) - bx, float(pt[1]) - by)
+        if d < min_dist:
+            continue
+        grid_key = (round(float(pt[0]), 1), round(float(pt[1]), 1))
+        if grid_key in skip:
+            continue
+        score = d - 0.04 * int(cnt)
+        cand.append((score, float(pt[0]), float(pt[1])))
+    if not cand:
+        return None
+    cand.sort(key=lambda t: t[0])
+    return (cand[0][1], cand[0][2])
+
+
 class Navigator:
     """沿路径跟踪，输出建议速度。只算不执行——底盘由电控决定收不收。
 

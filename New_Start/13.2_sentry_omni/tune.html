@@ -134,6 +134,35 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
 #mapPose { width:150px; }
 #btnMapClear { border-color:#6b2b2b; color:#ff9b9b; }
 #btnMapClear:hover { border-color:#a33; }
+
+/* 地图工作台：显示模式 / 标记点位 / 按序巡逻 / 自动建图 / 导出 */
+.wbbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 6px;
+  padding-top:8px; border-top:1px dashed var(--line); }
+.wbbar .wblab { font-size:12px; color:var(--dim); }
+.wbview { display:inline-flex; gap:4px; }
+.wbview button { padding:3px 10px; font-size:12px; }
+.wbview button.on { border-color:#2b6cb0; background:#163a55; color:#d6ecff; }
+.wbwrap { display:grid; grid-template-columns:minmax(280px, 1fr) minmax(280px, 1fr); gap:10px; align-items:start; }
+.wbmap { position:relative; background:#05080a; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.wbmap img { display:block; width:100%; max-width:520px; height:auto; cursor:crosshair; image-rendering:pixelated; }
+.wbmap .wbhint { position:absolute; left:0; right:0; bottom:0; padding:3px 8px; font-size:11px;
+  color:#d9e5ee; background:linear-gradient(transparent, rgba(0,0,0,.78)); pointer-events:none; }
+.wbpanel { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.wbrow { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.wbrow label { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--dim); }
+.wbrow input[type=number], .wbrow input[type=text] { width:110px; background:#0e1418; color:var(--txt);
+  border:1px solid var(--line); border-radius:6px; padding:3px 6px; font:inherit; font-size:12px; }
+.wbwp { max-height:210px; overflow:auto; border:1px solid var(--line); border-radius:6px;
+  background:#0f1519; font-size:12px; }
+.wbwp .wpri { display:flex; align-items:center; gap:6px; padding:3px 6px; border-bottom:1px dashed #1d262d; }
+.wbwp .wpri:last-child { border-bottom:none; }
+.wbwp .wpri.active { background:#163a24; }
+.wbwp .wpidx { flex:0 0 auto; min-width:22px; color:#8ce99a; font-family:ui-monospace, Menlo, monospace; }
+.wbwp .wpcoord { flex:1; color:var(--txt); font-variant-numeric:tabular-nums; }
+.wbwp .mini { margin-left:0; }
+.wbempty { color:var(--dim); padding:8px; text-align:center; }
+.wbstate { font-size:11px; color:var(--dim); }
+@media (max-width:720px) { .wbwrap { grid-template-columns:1fr; } }
 </style>
 </head>
 </head>
@@ -169,6 +198,47 @@ pre.json { margin:0; max-height:340px; overflow:auto; font-size:11px; background
       <label>初始位姿 <input id="mapPose" placeholder="x,y,yaw_deg（空=自动定位）" spellcheck="false"></label>
       <button id="btnMapLoad" class="primary">导入所选地图</button>
       <button id="btnMapClear">清除地图（清空栅格/位姿/目标）</button>
+    </div>
+    <div class="wbbar">
+      <span class="wblab">建图显示模式</span>
+      <span class="wbview" id="wbView">
+        <button data-view="grid" class="on">栅格</button>
+        <button data-view="cost">代价</button>
+        <button data-view="cloud">点云</button>
+      </span>
+      <span class="pill" id="pillMapImg"><span class="dot"></span><b>地图图像 未开启</b></span>
+      <span class="muted" id="wbViewHint">栅格=占据栅格 / 代价=A*贴墙代价 / 点云=map 系真实点云投影</span>
+    </div>
+    <div class="wbwrap">
+      <div class="wbmap">
+        <img id="mapWorkImg" alt="地图（点一下标记点位）">
+        <div class="wbhint">点地图任意位置标记点位（map 系，±30 m；序号按点击顺序）</div>
+      </div>
+      <div class="wbpanel">
+        <div class="wbrow">
+          <span class="wblab">标记点位</span>
+          <span class="pill" id="pillWp"><span class="dot"></span><b>0 个</b></span>
+          <button id="btnWpClear">清空点位</button>
+        </div>
+        <div class="wbwp" id="wpList"><div class="wbempty">暂无点位</div></div>
+        <div class="wbrow">
+          <button id="btnTourStart" class="primary">按点位顺序走</button>
+          <button id="btnTourStop">停止巡逻</button>
+          <label><input type="checkbox" id="chkTourLoop"> 循环</label>
+        </div>
+        <div class="wbrow">
+          <span class="wblab">自动移动建图</span>
+          <label>速度 <input id="autoSpeed" type="number" min="0.1" max="2" step="0.05" value="0.45"> m/s</label>
+          <button id="btnAutoStart">开始自动建图</button>
+          <button id="btnAutoStop">停止</button>
+        </div>
+        <div class="wbrow">
+          <span class="wblab">导出地图</span>
+          <label>文件名 <input id="exportName" type="text" placeholder="my_map（空=时间戳）"></label>
+          <button id="btnExportMap" class="primary">导出 .yaml/.pgm + 点位</button>
+        </div>
+        <div class="wbstate" id="wbState">等待地图状态…</div>
+      </div>
     </div>
     <div id="mapErr" class="fwarn" hidden></div>
   </div>
@@ -624,7 +694,8 @@ const KFIN = [
 ];
 
 const GROUPS = ["alg", "run", "nav", "cam"];
-const BASE_WANTED = ["/sentry/raw", "/tuning/state"];
+const BASE_WANTED = ["/sentry/raw", "/tuning/state",
+  "/map/image", "/nav/status", "/map/status"];
 
 const PRESETS = [
   { name:"EKF 更稳", patch:{ ekf_accel_var:50, ekf_angular_var:200, ekf_meas_scale:0.7 } },
@@ -665,7 +736,7 @@ const state = {
   ws: null, want: true,
   channels: {}, topicToChannel: {}, subIdToTopic: {}, topicToSub: {}, nextSub: 1, subscribed: new Set(),
   raw: null, rawAt: 0,
-  map: null,
+  map: null, navStatus: null, mapImgAt: 0,
   showRaw: false, showBin: false, imgRawAt: 0, imgBinAt: 0,
   rawRate: [], binRate: [], yoloRate: [],
   ctl: {}, yaml: {}, config: {}, startup: {}, ctlPath: "", startupPath: "",
@@ -1708,6 +1779,138 @@ function initMap() {
 }
 
 // ---------------------------------------------------------------------------
+// 地图工作台：显示模式 / 标记点位 / 按序巡逻 / 自动建图 / 导出地图
+//   /map/image 与 /map/status、/nav/status 由 BASE_WANTED 订阅；
+//   画布点选按 (u-0.5)*60, (0.5-v)*60 反算 map 系坐标（600 格 ×0.10 m = ±30 m）。
+// ---------------------------------------------------------------------------
+const MAP_IMG_TOPIC = "/map/image";
+function mapPxToXY(img, clientX, clientY) {
+  const r = img.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const u = (clientX - r.left) / r.width;
+  const v = (clientY - r.top) / r.height;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  return [(u - 0.5) * 60, (0.5 - v) * 60];
+}
+function renderMapWorkImg(msg) {
+  const img = $("mapWorkImg");
+  if (!img || !msg || typeof msg.data !== "string") return;
+  const fmt = msg.format === "png" ? "png" : "jpeg";
+  img.src = "data:image/" + fmt + ";base64," + msg.data;
+  state.mapImgAt = Date.now();
+  setPill("pillMapImg", "ok", "地图图像 在线");
+}
+function renderMapWork() {
+  const m = state.map || {};
+  const ns = state.navStatus || {};
+  const wps = Array.isArray(m.waypoints) ? m.waypoints : [];
+  const view = m.map_view || "grid";
+  const tourActive = !!(m.tour_active || ns.tour_active);
+  const tourIdx = isNum(m.tour_index) ? m.tour_index : (isNum(ns.tour_index) ? ns.tour_index : -1);
+  const autoActive = !!(m.auto_map_active || ns.auto_map_active);
+  const autoSpeed = isNum(m.auto_map_speed) ? m.auto_map_speed : 0.45;
+
+  // 显示模式按钮高亮
+  const vb = $("wbView");
+  if (vb && vb.children) for (const b of vb.children) {
+    if (b.dataset && b.classList) b.classList.toggle("on", b.dataset.view === view);
+  }
+  // 点位列表
+  const list = $("wpList");
+  if (list) {
+    if (!wps.length) {
+      if (list._html !== "empty") { list._html = "empty"; list.innerHTML = '<div class="wbempty">暂无点位</div>'; }
+    } else {
+      const html = wps.map((p, i) =>
+        '<div class="wpri' + (tourActive && i === tourIdx ? ' active' : '') + '">' +
+          '<span class="wpidx">#' + (i + 1) + '</span>' +
+          '<span class="wpcoord">(' + fmt2(p[0]) + ', ' + fmt2(p[1]) + ')</span>' +
+          '<button class="mini" data-act="up" data-i="' + i + '" title="上移">↑</button>' +
+          '<button class="mini" data-act="down" data-i="' + i + '" title="下移">↓</button>' +
+          '<button class="mini" data-act="go" data-i="' + i + '" title="设为目标">→</button>' +
+          '<button class="mini" data-act="del" data-i="' + i + '" title="删除">×</button>' +
+        '</div>').join("");
+      if (list._html !== html) { list._html = html; list.innerHTML = html; }
+    }
+  }
+  const pill = $("pillWp");
+  if (pill) pill.innerHTML = '<span class="dot"></span><b>' + wps.length + ' 个</b>';
+  const sp = $("autoSpeed");
+  if (sp && document.activeElement !== sp && !sp._edited) sp.value = String(autoSpeed);
+  const st = $("wbState");
+  if (st) {
+    const parts = [];
+    parts.push("模式：" + (view === "grid" ? "栅格" : view === "cost" ? "代价" : "点云"));
+    parts.push(tourActive ? ("按序巡逻中 #" + (tourIdx + 1) + "/" + wps.length)
+                          : (autoActive ? ("自动建图中 " + fmt2(autoSpeed) + " m/s"
+                                           + (m.auto_map_target ? " → (" + m.auto_map_target.map(fmt2).join(", ") + ")" : ""))
+                                        : "待机"));
+    if (m.msg && m.msg_at && Date.now() / 1000 - m.msg_at < 10) parts.push(esc(m.msg));
+    st.textContent = parts.join(" · ");
+  }
+}
+function initMapWork() {
+  const img = $("mapWorkImg");
+  if (img) img.onclick = (e) => {
+    const xy = mapPxToXY(img, e.clientX, e.clientY);
+    if (!xy) return;
+    sendMapCmd({ action: "wp_add", x: Number(xy[0].toFixed(3)), y: Number(xy[1].toFixed(3)) },
+               "标记点位 (" + xy[0].toFixed(2) + ", " + xy[1].toFixed(2) + ")");
+  };
+  const vb = $("wbView");
+  if (vb) vb.onclick = (e) => {
+    const b = e.target.closest("button[data-view]");
+    if (!b) return;
+    sendMapCmd({ action: "view", mode: b.dataset.view }, "显示模式 " + b.dataset.view);
+  };
+  const list = $("wpList");
+  if (list) list.onclick = (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const i = Number(b.dataset.i), act = b.dataset.act;
+    if (act === "del") sendMapCmd({ action: "wp_del", index: i }, "删除点位 #" + (i + 1));
+    else if (act === "up") sendMapCmd({ action: "wp_move", index: i, delta: -1 }, "点位上移 #" + (i + 1));
+    else if (act === "down") sendMapCmd({ action: "wp_move", index: i, delta: 1 }, "点位下移 #" + (i + 1));
+    else if (act === "go") {
+      const wps = (state.map && state.map.waypoints) || [];
+      if (wps[i]) {
+        if (!state.ws || state.ws.readyState !== 1) { addLog("设目标（未连接）", wps[i], false); return; }
+        state.ws.send(JSON.stringify({ op: "publish", topic: "/nav/goal",
+          data: { x: wps[i][0], y: wps[i][1] } }));
+        addLog("设为目标 #" + (i + 1), wps[i], true);
+      }
+    }
+  };
+  const bWpClear = $("btnWpClear");
+  if (bWpClear) bWpClear.onclick = () => sendMapCmd({ action: "wp_clear" }, "清空点位");
+  const bTourStart = $("btnTourStart");
+  if (bTourStart) bTourStart.onclick = () => {
+    const loop = !!($("chkTourLoop") && $("chkTourLoop").checked);
+    sendMapCmd({ action: "tour_start", loop: loop }, "按点位顺序走" + (loop ? "（循环）" : ""));
+  };
+  const bTourStop = $("btnTourStop");
+  if (bTourStop) bTourStop.onclick = () => sendMapCmd({ action: "tour_stop" }, "停止巡逻");
+  const sp = $("autoSpeed");
+  if (sp) sp.oninput = () => { sp._edited = true; };
+  const bAutoStart = $("btnAutoStart");
+  if (bAutoStart) bAutoStart.onclick = () => {
+    const s = parseFloat(sp ? sp.value : "0.45");
+    const payload = { action: "auto_map_start" };
+    if (isFinite(s)) payload.speed = s;
+    sendMapCmd(payload, "开始自动建图" + (isFinite(s) ? "（" + s + " m/s）" : ""));
+    if (sp) sp._edited = false;
+  };
+  const bAutoStop = $("btnAutoStop");
+  if (bAutoStop) bAutoStop.onclick = () => sendMapCmd({ action: "auto_map_stop" }, "停止自动建图");
+  const bExportMap = $("btnExportMap");
+  if (bExportMap) bExportMap.onclick = () => {
+    const name = ($("exportName") && $("exportName").value.trim()) || "";
+    sendMapCmd({ action: "export", name: name }, "导出地图" + (name ? " " + name : ""));
+  };
+  renderMapWork();
+}
+
+// ---------------------------------------------------------------------------
 // WebSocket（Foxglove 协议 v1）
 // ---------------------------------------------------------------------------
 function subscribeWanted() {
@@ -1745,6 +1948,23 @@ function handleTopic(topic, msg) {
     if (state.showBin) showTopicImage(topic, msg);
     return;
   }
+  if (topic === MAP_IMG_TOPIC) {
+    renderMapWorkImg(msg);
+    return;
+  }
+  if (topic === "/nav/status") {
+    state.navStatus = msg;
+    renderMapWork();
+    return;
+  }
+  if (topic === "/map/status") {
+    if (msg && typeof msg === "object") {
+      state.map = Object.assign({}, state.map || {}, msg);
+      renderMap();
+      renderMapWork();
+    }
+    return;
+  }
   if (topic === "/sentry/raw") {
     state.raw = msg;
     state.rawAt = Date.now();
@@ -1762,6 +1982,7 @@ function handleTopic(topic, msg) {
     if (msg.map && typeof msg.map === "object") state.map = msg.map;
     applyState(false);
     renderMap();
+    renderMapWork();
   }
 }
 function onBinary(u8) {
@@ -1970,6 +2191,7 @@ function init() {
   initStats();
   initImgPreview();
   initMap();
+  initMapWork();
   initPresets();
 
   $("btnConn").onclick = () => {
